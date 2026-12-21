@@ -1,0 +1,15 @@
+{
+  "category": "Entertainment",
+  "refText": "Wait, wait, wait. You put the rice in the microwave? Like this? No, no, no. Come on. Who taught you this? I need to talk to your mother. Right now.",
+  "showText": "Okay, today we are reading your comments. This one says, my cooking is too spicy. Too spicy? Bro, you eat plain toast for breakfast. You are not ready for this conversation. Next comment.",
+  "voices": [
+    { "name": "Kenny", "tags": "comedy, malaysian english, loud, reactions",
+      "prompt": "Male, early 40s, Malaysian English accent. Mid pitch, bright slightly nasal texture, close-mic. Fast punchy pace, sudden stops. Loud, exasperated, dramatic, hilarious. Comedy YouTuber reacting in disbelief to terrible cooking videos." },
+    { "name": "Desmond", "tags": "comedy, malaysian english, deadpan, sarcastic",
+      "prompt": "Male, late 30s, Malaysian English accent. Mid-low pitch, dry clear texture, close-mic. Quick conversational pace, deadpan pauses. Sarcastic, judgmental, cheeky, playful. Stand-up comedian roasting viewers' comments on camera." },
+    { "name": "Jason Tan", "tags": "comedy, singaporean english, energetic",
+      "prompt": "Male, mid 30s, Singaporean English accent. Mid-high pitch, energetic bright texture, close-mic. Rapid excited pace, big emphasis. Hyper, outraged, theatrical, funny. Food comedy host loudly scolding a bad recipe." },
+    { "name": "Boss Wong", "tags": "comedy, malaysian english, gruff, uncle",
+      "prompt": "Male, early 50s, Malaysian English accent. Mid-low pitch, slightly gravelly texture, close-mic. Brisk punchy pace, dramatic sighs. Grumpy, disappointed, blunt, comedic. Old-school restaurant owner complaining about modern cooking trends." }
+  ]
+}

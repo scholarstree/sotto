@@ -1,0 +1,19 @@
+{
+  "category": "Education",
+  "refText": "Okay, let's take this one step at a time. Don't worry if it feels confusing right now. That's completely normal. By the end of this, it'll make a lot more sense.",
+  "showText": "So what is a large language model, really? At its heart, it's a system that has read an enormous amount of text and learned to predict what comes next. Let's open the notebook and try a small example together.",
+  "voices": [
+    { "name": "Elliot", "tags": "ai tutorial, calm, patient, american",
+      "prompt": "Male, early 30s, American. Mid-low pitch, soft clear texture. Calm unhurried pace, gentle pauses. Patient, reassuring, kind. Friendly AI instructor walking beginners through a coding tutorial." },
+    { "name": "Rowan", "tags": "ai tutorial, gentle, warm, british",
+      "prompt": "Male, mid 30s, soft British accent. Mid pitch, warm smooth texture. Relaxed measured pace, clear articulation. Gentle, encouraging, quietly confident. Patient teacher explaining machine learning concepts step by step." },
+    { "name": "Nathan", "tags": "ai tutorial, calm, deep, soothing",
+      "prompt": "Male, late 30s, American. Low warm pitch, velvety texture. Slow steady pace, thoughtful pauses. Calm, soothing, patient, grounded. Thoughtful mentor narrating an in-depth AI explainer video." },
+    { "name": "Leo", "tags": "ai tutorial, friendly, young, approachable",
+      "prompt": "Male, late 20s, American. Mid pitch, light clear texture. Easy conversational pace. Friendly, patient, gently upbeat. Approachable developer screen-recording a beginner AI tutorial." },
+    { "name": "Samir", "tags": "ai tutorial, indian english, calm, clear",
+      "prompt": "Male, early 30s, gentle Indian English accent. Mid-low pitch, smooth clear texture. Calm measured pace, careful articulation. Patient, kind, reassuring. Experienced engineer teaching AI concepts to students." },
+    { "name": "Owen", "tags": "ai tutorial, soft spoken, mentor",
+      "prompt": "Male, 40s, neutral American. Mid-low pitch, soft slightly breathy texture. Slow gentle pace, natural pauses. Patient, warm, wise, unhurried. Soft-spoken mentor guiding a complete beginner through their first AI project." }
+  ]
+}

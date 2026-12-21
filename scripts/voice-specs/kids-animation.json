@@ -1,0 +1,30 @@
+{
+  "category": "Kids Animation",
+  "showText": "Look, look! The clouds are making shapes! That one's a dragon, and that one's a giant cupcake! [laugh] Can we go up there and touch them? Pleeease?",
+  "voices": [
+    { "name": "Poppy", "tags": "girl, 6, giggly, curious",
+      "prompt": "Young girl, about 6 years old. High, bright, sweet voice. Quick bouncy pace, rising inflections. Curious, giggly, full of wonder. Cheerful lead character in a preschool cartoon.",
+      "refText": "Hi! I'm Poppy! Did you know butterflies taste with their feet? That's so silly! Come on, let's go find some more!" },
+    { "name": "Milo", "tags": "boy, 7, cheeky, energetic",
+      "prompt": "Young boy, about 7 years old. Clear, slightly raspy, mid-high pitch. Fast, excited pace. Cheeky, playful, mischievous grin in the voice. Adventurous troublemaker in a kids' animated series.",
+      "refText": "Okay, okay, I know I wasn't supposed to touch the button. But it was big and red and shiny! What was I supposed to do?" },
+    { "name": "Bea", "tags": "girl, 5, shy, sweet",
+      "prompt": "Little girl, about 5 years old. Soft, high, gentle voice. Slow, careful pace with small pauses. Shy, sweet, tender. Quiet best friend character in a bedtime cartoon.",
+      "refText": "Um, can I sit next to you? I brought my teddy. His name is Mister Buttons. He's a little bit scared of the dark, too." },
+    { "name": "Ollie", "tags": "boy, 8, brave, heroic",
+      "prompt": "Young boy, about 8 years old. Clear, bright mid-high pitch. Confident, steady pace. Brave, determined, kind-hearted. Young hero rallying friends in an animated adventure.",
+      "refText": "Don't worry, everybody, I've got a plan! We go over the bridge, past the giant snail, and we'll be home before dinner!" },
+    { "name": "Lulu", "tags": "girl, 9, bossy, know-it-all",
+      "prompt": "Girl, about 9 years old. Bright, crisp, slightly nasal voice. Quick precise pace, emphatic stresses. Bossy but lovable know-it-all, playful sass. Smart sidekick in a family cartoon.",
+      "refText": "Actually, if you'd read the instructions, which I did, twice, you would know that the volcano goes on the table, not the floor." },
+    { "name": "Tiko", "tags": "creature, squeaky, sidekick",
+      "prompt": "Tiny cartoon creature, childlike and genderless. Very high, squeaky, chirpy voice. Fast bouncy rhythm, excited squeals. Loyal, goofy, adorable. Pocket-sized magical sidekick in an animated movie.",
+      "refText": "Ooh! Ooh! Shiny thing! Can I keep it? I'll name it Sparkle! Sparkle, you are my new best friend forever!" },
+    { "name": "Zara", "tags": "girl, 10, british, storyteller",
+      "prompt": "Girl, about 10 years old, light British accent. Clear, warm, mid-high pitch. Expressive, lilting pace. Imaginative, dreamy, articulate. Young narrator telling a magical story in an animated series.",
+      "refText": "Once upon a time, at the very bottom of my garden, there lived a family of hedgehogs who could sing. And nobody believed me." },
+    { "name": "Benny", "tags": "boy, 5, sleepy, cuddly",
+      "prompt": "Little boy, about 5 years old. Soft, warm, slightly husky high voice. Gentle relaxed pace. Cuddly, sleepy, sweet and content. Lovable bear cub character in a preschool show.",
+      "refText": "I had the best day ever. We ate honey, and we jumped in leaves, and now I'm all warm and cozy. Goodnight, moon." }
+  ]
+}

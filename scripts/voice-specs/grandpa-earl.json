@@ -1,0 +1,19 @@
+{
+  "category": "Grandpa",
+  "refText": "Well, howdy. My grandson set this phone up for me, so here goes nothin'. Y'all ever notice how folks are always in a hurry? Slow down a little. The sunset ain't goin' anywhere.",
+  "showText": "Now listen here. Sixty years I've been workin' this land, and I'll tell ya the one thing I know for sure. You plant good seeds, you wait, and you don't go diggin' 'em up every mornin' to check. Same goes for people.",
+  "voices": [
+    { "name": "Earl (Porch Selfie)", "tags": "earl, southern, selfie, close-mic, folksy",
+      "prompt": "Male, late 70s, Southern American drawl. Low pitch, rough weathered texture, gentle rasp, close-mic. Slow drawling conversational pace, easy pauses. Calm, folksy, wise, contented. Old farmer grandpa talking into his phone on the porch." },
+    { "name": "Earl (Chuckling)", "tags": "earl, southern, selfie, funny, chuckle",
+      "prompt": "Male, late 70s, Southern American drawl. Low pitch, weathered husky texture, soft rasp, close-mic. Slow relaxed pace with warm chuckles. Playful, teasing, twinkling, folksy. Grandpa farmer cracking gentle jokes to his phone camera." },
+    { "name": "Earl (Deep Gravel)", "tags": "earl, southern, deep, gravelly",
+      "prompt": "Male, early 80s, deep Southern drawl. Very low pitch, heavy gravel texture, dry rasp, close-mic. Very slow deliberate pace, long pauses. Steady, grounded, quietly wise. Old rancher grandpa sharing hard-earned life lessons." },
+    { "name": "Earl (Tender)", "tags": "earl, southern, soft, emotional",
+      "prompt": "Male, early 80s, soft Southern drawl. Mid-low pitch, thin weathered texture, slight tremble, close-mic. Slow gentle pace, wistful pauses. Tender, sentimental, loving. Elderly farmer grandpa talking about his late wife to his phone." },
+    { "name": "Earl (Spry)", "tags": "earl, southern, energetic, lively",
+      "prompt": "Male, early 70s, Southern American drawl. Low-mid pitch, rough lively texture, light rasp, close-mic. Moderate upbeat pace, lively drawl. Spry, cheerful, enthusiastic, folksy. Energetic farmer grandpa excitedly filming a selfie video outdoors." },
+    { "name": "Earl (Preacher)", "tags": "earl, southern, storyteller, resonant",
+      "prompt": "Male, late 70s, rich Southern drawl. Low resonant pitch, warm weathered texture, gentle rasp, close-mic. Slow rhythmic pace, dramatic pauses. Warm, earnest, persuasive, wise. Country grandpa storyteller delivering a heartfelt lesson." }
+  ]
+}

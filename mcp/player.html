@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sotto Player</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #2563eb; --accent-fg: #ffffff; --track: #e5e7eb; --err: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #1c1c1e; --fg: #f3f4f6; --muted: #9ca3af; --line: #2f2f33;
+      --accent: #60a5fa; --accent-fg: #0b1220; --track: #34343a; --err: #f87171;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #1c1c1e; --fg: #f3f4f6; --muted: #9ca3af; --line: #2f2f33;
+    --accent: #60a5fa; --accent-fg: #0b1220; --track: #34343a; --err: #f87171;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body.standalone { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+  .card { width: 100%; max-width: 640px; padding: 12px 14px; }
+  body.standalone .card { border: 1px solid var(--line); border-radius: 14px; }
+  .row { display: flex; align-items: center; gap: 12px; }
+  button.play { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 0; cursor: pointer;
+    background: var(--accent); color: var(--accent-fg); display: grid; place-items: center; }
+  button.play:disabled { opacity: .5; cursor: default; }
+  button.play svg { width: 18px; height: 18px; fill: currentColor; }
+  .meta { min-width: 0; flex: 1; }
+  .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .status.err { color: var(--err); }
+  .bar { position: relative; height: 4px; border-radius: 2px; background: var(--track); margin-top: 6px; overflow: hidden; }
+  .bar > .buf { position: absolute; inset: 0 auto 0 0; width: 0; background: color-mix(in srgb, var(--accent) 35%, transparent); }
+  .bar > .pos { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); }
+  .bar.live > .buf { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  a.dl, button.dl { flex: none; font: inherit; font-size: 12px; color: var(--muted); background: none; border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 10px; cursor: pointer; text-decoration: none; }
+  a.dl[aria-disabled="true"], button.dl:disabled { opacity: .45; pointer-events: none; }
+  .text { margin: 10px 0 0; color: var(--muted); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical; overflow: hidden; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="row">
+    <button class="play" id="play" aria-label="Play" disabled>
+      <svg id="ico" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+    </button>
+    <div class="meta">
+      <div class="title" id="title">Sotto</div>
+      <div class="status" id="status">Waiting for audio…</div>
+      <div class="bar" id="bar"><div class="buf" id="buf"></div><div class="pos" id="pos"></div></div>
+    </div>
+    <button class="dl" id="dl" disabled>Download</button>
+  </div>
+  <p class="text hidden" id="text"></p>
+</div>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const PLAY = '<path d="M8 5v14l11-7z"/>';
+  const PAUSE = '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>';
+  const standalone = window.parent === window;
+  if (standalone) document.body.classList.add("standalone");
+
+  let cfg = null;            // { stream_url, wav_url, voice, text, ... }
+  let host = { caps: {} };   // MCP Apps host capabilities
+  let ctx = null;            // AudioContext
+  let state = "idle";        // idle | loading | streaming | ready | error
+  let pcm = [];              // Float32Array chunks, kept for replay
+  let total = 0;             // samples received
+  let rate = 24000;
+  let done = false;
+  let playStart = 0;         // ctx time at which sample 0 plays
+  let playHead = 0;          // ctx time where the next chunk is scheduled
+  let sources = [];
+  let fullBuffer = null;
+  let raf = 0;
+
+  const fmt = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60); return m + ":" + String(Math.floor(s % 60)).padStart(2, "0"); };
+  const setStatus = (msg, err) => { $("status").textContent = msg; $("status").classList.toggle("err", !!err); };
+  const setIcon = (playing) => { $("ico").innerHTML = playing ? PAUSE : PLAY; $("play").setAttribute("aria-label", playing ? "Pause" : "Play"); };
+
+  function applyConfig(c) {
+    if (!c || !c.stream_url) return;
+    cfg = c;
+    $("title").textContent = c.voice ? c.voice : (c.mode === "design" ? "Designed voice" : "Sotto");
+    if (c.text) { $("text").textContent = c.text; $("text").classList.remove("hidden"); }
+    $("play").disabled = false;
+    setStatus("Ready — press play to generate");
+    resize();
+  }
+
+  // ---------------------------------------------------------- playback
+  function ensureCtx() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    return ctx;
+  }
+
+  function schedule(f32) {
+    const buf = ctx.createBuffer(1, f32.length, rate);
+    buf.copyToChannel(f32, 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf; src.connect(ctx.destination);
+    if (playHead < ctx.currentTime + 0.02) {          // underrun: shift the timeline
+      const shift = ctx.currentTime + 0.05 - playHead;
+      playHead += shift; playStart += shift;
+    }
+    src.start(playHead);
+    playHead += f32.length / rate;
+    sources.push(src);
+    src.onended = () => { sources = sources.filter((s) => s !== src); };
+  }
+
+  async function stream() {
+    state = "loading"; setStatus("Waiting for the engine…"); $("bar").classList.add("live");
+    let res;
+    try {
+      res = await fetch(cfg.stream_url, { cache: "no-store" });
+    } catch (e) { return fail("Couldn't reach the server."); }
+    if (!res.ok) {
+      let msg = "Generation failed (" + res.status + ").";
+      try { msg = (await res.json()).error || msg; } catch (e) {}
+      return fail(msg);
+    }
+    rate = Number(res.headers.get("x-sample-rate")) || 24000;
+    const reader = res.body.getReader();
+    const minChunk = Math.floor(rate * 0.12);
+    let leftover = null, pending = [], pendingLen = 0;
+    state = "streaming";
+    playStart = playHead = ctx.currentTime + 0.12;
+    tick();
+    const flush = () => {
+      if (!pendingLen) return;
+      const f = new Float32Array(pendingLen); let o = 0;
+      for (const p of pending) { f.set(p, o); o += p.length; }
+      pending = []; pendingLen = 0;
+      pcm.push(f); schedule(f);
+    };
+    for (;;) {
+      let r;
+      try { r = await reader.read(); } catch (e) { return fail("Stream interrupted."); }
+      if (r.done) break;
+      let bytes = r.value;
+      if (leftover) { const m = new Uint8Array(leftover.length + bytes.length); m.set(leftover); m.set(bytes, leftover.length); bytes = m; leftover = null; }
+      if (bytes.length % 2) { leftover = bytes.slice(bytes.length - 1); bytes = bytes.slice(0, bytes.length - 1); }
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const n = bytes.length / 2, f = new Float32Array(n);
+      for (let i = 0; i < n; i++) f[i] = dv.getInt16(i * 2, true) / 32768;
+      total += n; pending.push(f); pendingLen += n;
+      if (pendingLen >= minChunk) flush();
+    }
+    flush();
+    done = true; $("bar").classList.remove("live");
+    if (!total) return fail("The engine returned no audio.");
+    fullBuffer = ctx.createBuffer(1, total, rate);
+    let o = 0; for (const p of pcm) { fullBuffer.copyToChannel(p, 0, o); o += p.length; }
+    $("dl").disabled = false;
+    if (state === "streaming") state = "ready";
+  }
+
+  function fail(msg) {
+    state = "error"; done = true; $("bar").classList.remove("live");
+    setStatus(msg, true); setIcon(false); $("play").disabled = false;
+  }
+
+  function replay() {
+    sources.forEach((s) => { try { s.stop(); } catch (e) {} }); sources = [];
+    const src = ctx.createBufferSource(); src.buffer = fullBuffer; src.connect(ctx.destination);
+    playStart = ctx.currentTime + 0.05; playHead = playStart + fullBuffer.duration;
+    src.start(playStart); sources.push(src);
+    src.onended = () => { sources = sources.filter((s) => s !== src); };
+    if (ctx.state === "suspended") ctx.resume();
+    tick();
+  }
+
+  function tick() {
+    cancelAnimationFrame(raf);
+    const step = () => {
+      if (!ctx) return;
+      const dur = total / rate;
+      const t = Math.min(Math.max(ctx.currentTime - playStart, 0), dur);
+      $("buf").style.width = done ? "100%" : (dur ? Math.min(100, (dur / Math.max(dur + 2, 1)) * 100) : 0) + "%";
+      $("pos").style.width = (done && dur ? (t / dur) * 100 : (dur ? (t / Math.max(dur + 2, 1)) * 100 : 0)) + "%";
+      const playing = ctx.state === "running" && (sources.length > 0 || !done) && state !== "error";
+      setIcon(playing);
+      if (state === "error") return;
+      if (state === "loading") { setStatus("Waiting for the engine…"); }
+      else if (!done) setStatus(fmt(t) + " · generating…");
+      else setStatus(fmt(t) + " / " + fmt(dur) + (playing ? "" : " · done"));
+      if (playing || !done) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  }
+
+  $("play").addEventListener("click", async () => {
+    if (!cfg) return;
+    ensureCtx();
+    if (state === "idle" || state === "error") {
+      pcm = []; total = 0; done = false; fullBuffer = null; sources = [];
+      if (ctx.state === "suspended") await ctx.resume();
+      stream();
+      return;
+    }
+    const playing = ctx.state === "running" && (sources.length > 0 || !done);
+    if (playing) { await ctx.suspend(); setIcon(false); setStatus($("status").textContent.replace(" · generating…", "") + " · paused"); return; }
+    if (done && fullBuffer && sources.length === 0) { replay(); return; }
+    await ctx.resume(); tick();
+  });
+
+  $("dl").addEventListener("click", () => {
+    if (!cfg || !cfg.wav_url) return;
+    if (!standalone && host.caps.downloadFile) {
+      request("ui/download-file", { contents: [{ type: "resource_link", uri: cfg.wav_url, name: cfg.filename || "sotto.wav", mimeType: "audio/wav" }] })
+        .catch(() => openLink(cfg.wav_url));
+    } else openLink(cfg.wav_url);
+  });
+
+  function openLink(url) {
+    if (standalone) { window.location.href = url; return; }
+    request("ui/open-link", { url }).catch(() => window.open(url, "_blank", "noopener"));
+  }
+
+  // ---------------------------------------------------------- MCP Apps bridge (JSON-RPC over postMessage)
+  let nextId = 1; const waiting = new Map();
+  function send(msg) { window.parent.postMessage(Object.assign({ jsonrpc: "2.0" }, msg), "*"); }
+  function request(method, params) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      waiting.set(id, { resolve, reject });
+      send({ id, method, params });
+      setTimeout(() => { if (waiting.delete(id)) reject(new Error("timeout")); }, 10000);
+    });
+  }
+  function applyHostContext(hc) {
+    if (hc && hc.theme) document.documentElement.setAttribute("data-theme", hc.theme);
+  }
+  function fromToolResult(p) {
+    const sc = p && (p.structuredContent || (p.result && p.result.structuredContent));
+    if (sc) return applyConfig(sc);
+    const t = p && p.content && p.content.find((c) => c.type === "text");
+    if (t) { try { applyConfig(JSON.parse(t.text)); } catch (e) {} }
+  }
+  let lastH = 0;
+  function resize() {
+    if (standalone) return;
+    const h = Math.ceil(document.getElementById("card").getBoundingClientRect().height);
+    if (h && h !== lastH) { lastH = h; send({ method: "ui/notifications/size-changed", params: { height: h } }); }
+  }
+
+  if (standalone) {
+    applyConfig(window.__BB__);
+  } else {
+    window.addEventListener("message", (ev) => {
+      if (ev.source !== window.parent) return;
+      const m = ev.data; if (!m || m.jsonrpc !== "2.0") return;
+      if (m.id != null && !m.method) {           // response to one of our requests
+        const w = waiting.get(m.id); if (!w) return; waiting.delete(m.id);
+        m.error ? w.reject(m.error) : w.resolve(m.result); return;
+      }
+      switch (m.method) {
+        case "ui/notifications/tool-result": fromToolResult(m.params); break;
+        case "ui/notifications/host-context-changed": applyHostContext(m.params); break;
+        case "ui/notifications/tool-cancelled": setStatus("Cancelled", true); break;
+        case "ui/resource-teardown": if (ctx) ctx.close(); send({ id: m.id, result: {} }); break;
+        case "ping": send({ id: m.id, result: {} }); break;
+        default: if (m.id != null) send({ id: m.id, error: { code: -32601, message: "Method not found" } });
+      }
+    });
+    request("ui/initialize", {
+      appInfo: { name: "sotto-player", version: "1.0.0" },
+      appCapabilities: {},
+      protocolVersion: "2026-01-26",
+    }).then((r) => {
+      host.caps = (r && r.hostCapabilities) || {};
+      applyHostContext(r && r.hostContext);
+      send({ method: "ui/notifications/initialized", params: {} });
+      resize();
+    }).catch(() => {});
+    new ResizeObserver(resize).observe(document.getElementById("card"));
+  }
+})();
+</script>
+</body>
+</html>

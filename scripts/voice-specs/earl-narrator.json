@@ -1,0 +1,37 @@
+{
+  "category": "Grandpa",
+  "refText": "Now here's the thing about time, son. You can't buy it back. Lord knows I tried. But you can choose what you do with the next hour. And that, right there, is the whole dang game.",
+  "showText": "I spent forty years chasing the horizon, thinking happiness was always one more mile down the road. Turns out it was sitting right here on this porch the whole time, waiting for me to slow down long enough to notice.",
+  "voices": [
+    {
+      "name": "Earl (Texas Narrator)",
+      "tags": "earl, texas, narrator, smooth, confident",
+      "prompt": "Male, mid 60s, thick Southern Texas drawl. Low pitch, rough weathered texture, gentle rasp. Moderate natural narration pace, easy rhythm. Expressive, heartfelt, confident, emotionally rich. Southern YouTube narrator delivering a philosophical life lesson."
+    },
+    {
+      "name": "Earl (Velvet Drawl)",
+      "tags": "earl, texas, narrator, velvety, charming",
+      "prompt": "Male, early 60s, thick Southern Texas drawl. Low pitch, rough weathered texture, gentle rasp. Moderate flowing pace, smooth rolling delivery. Warm, soulful, charming, deeply felt. Southern storyteller narrating a cinematic monologue."
+    },
+    {
+      "name": "Earl (Whiskey Gravel)",
+      "tags": "earl, texas, narrator, gravel, deep",
+      "prompt": "Male, late 60s, thick Southern Texas drawl. Low pitch, rough weathered texture, gentle rasp. Moderate steady pace, clear phrasing. Grounded, passionate, wise, emotionally weighty. Weathered Southern YouTube narrator of a documentary about the American frontier."
+    },
+    {
+      "name": "Earl (Front Porch Philosopher)",
+      "tags": "earl, texas, narrator, wry, philosophical",
+      "prompt": "Male, mid 60s, thick Southern Texas drawl. Low pitch, rough weathered texture, gentle rasp. Moderate conversational pace, natural rhythm. Wry, tender, knowing, emotionally honest. Southern grandpa philosophising to camera with a half smile."
+    },
+    {
+      "name": "Earl (Trailer Voice)",
+      "tags": "earl, texas, narrator, cinematic, intense",
+      "prompt": "Male, early 60s, thick Southern Texas drawl. Low pitch, rough weathered texture, gentle rasp, close-mic. Moderate even pace, purposeful emphasis. Intense, stirring, magnetic, emotionally charged. Southern YouTube narrator voicing a cinematic movie trailer."
+    },
+    {
+      "name": "Earl (Ranch Sermon)",
+      "tags": "earl, texas, narrator, motivational, bold",
+      "prompt": "Male, late 60s, thick Southern Texas drawl. Low pitch, rough weathered texture, gentle rasp. Moderate engaging pace, punchy emphasis. Passionate, inspiring, sincere, fired up. Southern rancher YouTube narrator giving a motivational speech."
+    }
+  ]
+}

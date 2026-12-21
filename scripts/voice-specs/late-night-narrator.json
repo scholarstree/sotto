@@ -1,0 +1,15 @@
+{
+  "category": "Narration",
+  "refText": "It's late, and the city has finally gone quiet. So pour yourself something warm, settle in, and let me tell you a story that most people have never heard.",
+  "showText": "In the winter of nineteen twelve, a small ship left harbour with forty men aboard and enough coal for nine days. Nobody on deck knew the ice had already closed behind them. What happened next would stay secret for almost a century.",
+  "voices": [
+    { "name": "Miles (Late Night)", "tags": "male, british, velvety, late night radio, narrator",
+      "prompt": "Male, mid-40s, soft British RP. Deep, velvety, smooth baritone. Laid-back unhurried pace, relaxed articulation. Warm, intimate, quietly assured. Late-night radio host narrating a story." },
+    { "name": "Rowan (After Hours)", "tags": "male, british, deep, close-mic, narrator",
+      "prompt": "Male, late 40s, British accent. Low, rich, resonant, intimate close-mic texture. Slow easy pace, gentle pauses. Calm, mellow, a hint of wry warmth. After-hours talk show host telling a story." },
+    { "name": "Callum (Midnight)", "tags": "male, british, smooth, documentary, narrator",
+      "prompt": "Male, 40s, refined British RP. Mid-low pitch, smooth velvety clear texture. Measured relaxed pace, clean articulation. Composed, warm, effortlessly confident yet easygoing. Late-night documentary narrator." },
+    { "name": "Jasper (Velvet Hour)", "tags": "male, british, velvety, cinematic, intimate, audiobook, narrator",
+      "prompt": "Male, 40s, British. Deep, velvety, smooth studio-quality baritone. Laid-back unhurried pace. Warm, intimate, cinematic, engaging. Late-night talk show host narrating an audiobook." }
+  ]
+}

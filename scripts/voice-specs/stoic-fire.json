@@ -1,0 +1,13 @@
+{
+  "category": "Stoic Narration",
+  "refText": "Most people quit right before it gets interesting. The bug isn't the problem. Your patience is. Fix one thing, ship it, and move on. Nobody remembers the excuses.",
+  "showText": "Discipline is a feature, not a bug. You don't need motivation, you need a deadline and a keyboard. Ignore the noise, read the docs, and ship the thing. The universe does not care about your roadmap.",
+  "voices": [
+    { "name": "Stoic Fire", "tags": "male, fast, deadpan, punchy, tech, dry wit",
+      "prompt": "Male, early 30s, American. Mid-low baritone, clean crisp texture. Very fast rapid-fire pace, tight rhythm, almost no pauses. Dry, deadpan, confident, sardonic wit. Sharp tech news narrator delivering punchy one-liners." },
+    { "name": "Stoic Fire (Calm)", "tags": "male, steady, deadpan, stoic",
+      "prompt": "Male, 30s, American. Mid-low pitch, clear firm texture. Brisk steady pace, clipped phrasing. Calm, unshakeable, dry understated humour. Stoic narrator stating hard truths with quiet intensity." },
+    { "name": "Stoic Fire (Heat)", "tags": "male, intense, fast, energetic",
+      "prompt": "Male, early 30s, American. Mid-low baritone, crisp slightly gritty texture. Fast driving pace, punchy emphasis. Intense, fearless, sardonic, fired up. Rapid-fire tech commentator cutting through hype with blunt honesty." }
+  ]
+}

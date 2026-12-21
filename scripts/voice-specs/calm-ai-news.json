@@ -1,0 +1,50 @@
+{
+  "category": "Meditative News",
+  "slug": "calm-ai-news",
+  "compareWith": "AJ",
+  "target": {
+    "wpm": 140,
+    "pauses_per_min": 12,
+    "pitch_hz": 99
+  },
+  "seeds": [
+    11,
+    222,
+    3333
+  ],
+  "refText": "Hey, good morning. So here's what happened in AI today. There's a new open model out, and it's actually pretty interesting, so let's walk through it.",
+  "showText": "Hey, good morning, and welcome to today's AI news. First up, a new open-weight model came out this week. It runs on a single graphics card, and early tests show it reasons more carefully than the last version. Next, researchers shared a simple trick for making AI agents more reliable: have them check their work before moving on. And finally, a few big companies are now letting you run their assistants fully offline. That's it for today. Thanks for listening, and I'll see you tomorrow.",
+  "candidates": [
+    {
+      "name": "AJ Easy",
+      "base": "AJ",
+      "cfg": 1.5,
+      "tags": "calm, ai news, aj, male, relaxed",
+      "direction": "calm and relaxed, a little slower than usual, natural and conversational"
+    },
+    {
+      "name": "AJ Steady",
+      "base": "AJ",
+      "cfg": 2,
+      "tags": "calm, ai news, aj, male, steady",
+      "direction": "steady, easygoing pace, warm and clear, not excited"
+    },
+    {
+      "name": "AJ Warm",
+      "base": "AJ",
+      "cfg": 2.5,
+      "tags": "calm, ai news, aj, male, warm",
+      "direction": "warm, unhurried and friendly, like chatting with a friend over coffee"
+    },
+    {
+      "name": "Sol",
+      "tags": "calm, ai news, male, low, conversational",
+      "prompt": "Male, early 30s, American. Low warm pitch, soft dark texture. Relaxed moderate pace, natural pauses. Calm, friendly, grounded, never hyped. Podcast host casually walking through the daily AI news."
+    },
+    {
+      "name": "Ezra",
+      "tags": "calm, ai news, male, warm, easygoing",
+      "prompt": "Male, early 30s, American, slight rasp. Low-mid pitch, warm smooth texture. Easygoing, slightly slow conversational pace. Calm, thoughtful, warm. Tech podcast host chatting through today's AI headlines."
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "category": "Grandpa",
+  "refText": "Okay, is this thing recording? Alright. Hi everybody, it's me again. So my granddaughter says I should tell you about this. Ha! Listen, it's important, so stick with me.",
+  "showText": "So you young folks keep asking me what the secret is. Fifty-one years married. Honestly? Say sorry first, even when you're right. Especially when you're right. Okay, that's it. Go call your grandma.",
+  "voices": [
+    { "name": "Pops Ray", "tags": "selfie, instagram, american, chatty, warm",
+      "prompt": "Male, early 70s, American. Mid-low pitch, warm slightly gravelly texture, close-mic. Casual conversational pace, natural hesitations. Friendly, chatty, delighted. Sweet grandpa talking straight into his phone camera for Instagram." },
+    { "name": "Pops Gene", "tags": "selfie, instagram, funny, cheeky",
+      "prompt": "Male, mid 70s, American. Mid-low pitch, husky lived-in texture, close-mic. Lively relaxed pace with soft laughs. Cheeky, playful, mischievous, sincere. Funny grandpa filming a selfie video, giving cheeky life advice." },
+    { "name": "Pops Bernie", "tags": "selfie, instagram, new york, blunt",
+      "prompt": "Male, late 70s, New York accent. Low gravelly pitch, rough texture, close-mic. Quick conversational pace, punchy phrasing. Blunt, witty, warm underneath. Straight-talking grandpa ranting good-naturedly to his phone camera." },
+    { "name": "Pops Clive", "tags": "selfie, instagram, british, gentle",
+      "prompt": "Male, mid 70s, warm British accent. Mid-low pitch, soft slightly croaky texture, close-mic. Gentle unhurried conversational pace. Kind, earnest, quietly funny. Wholesome grandpa filming his first social media video at the kitchen table." },
+    { "name": "Pops Dale", "tags": "selfie, instagram, southern, folksy",
+      "prompt": "Male, early 70s, light Southern American accent. Low warm pitch, gentle rasp, close-mic. Easy relaxed pace, casual pauses. Folksy, cheerful, wise. Grandpa recording a selfie video in his truck, sharing simple life lessons." }
+  ]
+}

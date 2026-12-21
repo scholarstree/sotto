@@ -1,0 +1,5 @@
+[
+  { "id": "lite", "label": "Official lite", "detail": "PyTorch bf16 · decode graphs · ~9.3 GB", "url": "http://127.0.0.1:7860", "mode": "lite" },
+  { "id": "q8", "label": "C++ Q8_0", "detail": "GGUF 8-bit · Vulkan · ~3.8 GB", "url": "http://127.0.0.1:7861", "mode": "q8" },
+  { "id": "q4", "label": "C++ Q4_K", "detail": "GGUF 4-bit · Vulkan · ~2.8 GB", "url": "http://127.0.0.1:7862", "mode": "q4" }
+]

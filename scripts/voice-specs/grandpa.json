@@ -1,0 +1,19 @@
+{
+  "category": "Grandpa",
+  "refText": "Well now, sit down a minute. When I was your age, we didn't have much, but we had each other, and you know what? That was plenty. Pass me that cup of tea, would you?",
+  "showText": "Your grandmother and I met at a dance hall, back in nineteen sixty-two. I stepped on her toes three times, and she still said yes to a second dance. Some things, kiddo, you just don't let go of.",
+  "voices": [
+    { "name": "Grandpa Walt", "tags": "male, 70s, american, warm, gravelly",
+      "prompt": "Male, mid 70s, American Midwest. Low pitch, warm gravelly texture, slight breathiness. Slow relaxed pace, natural pauses. Kind, gentle, quietly amused. Loving grandfather telling stories on the porch." },
+    { "name": "Grandpa Harold", "tags": "male, 80s, british, frail, tender",
+      "prompt": "Male, early 80s, soft British accent. Mid-low pitch, thin slightly shaky texture, light rasp. Slow unhurried pace, thoughtful pauses. Tender, wistful, affectionate. Elderly grandfather remembering the old days." },
+    { "name": "Grandpa Joe", "tags": "male, 70s, american, cheerful, chuckling",
+      "prompt": "Male, early 70s, American. Mid-low pitch, warm husky texture. Easy relaxed pace with soft chuckles. Cheerful, playful, teasing, good-humoured. Jolly grandfather joking with his grandkids at the dinner table." },
+    { "name": "Grandpa Earl", "tags": "male, 80s, southern, slow drawl",
+      "prompt": "Male, late 70s, Southern American drawl. Low pitch, rough weathered texture, gentle rasp. Very slow drawling pace, long pauses. Calm, folksy, wise, contented. Old farmer grandfather sharing life lessons on the porch." },
+    { "name": "Grandpa Frank", "tags": "male, 70s, gruff, soft-hearted",
+      "prompt": "Male, mid 70s, American East Coast. Low gravelly pitch, rough smoker texture. Moderate pace, clipped phrasing. Gruff, blunt, secretly soft-hearted. Old-school grandfather giving no-nonsense advice with hidden warmth." },
+    { "name": "Grandpa Arthur", "tags": "male, 80s, british, storyteller, cozy",
+      "prompt": "Male, early 80s, gentle British accent. Mid-low pitch, warm, slightly croaky texture. Slow cozy pace, soft pauses. Gentle, nostalgic, twinkling. Grandfather reading a bedtime story by the fireplace." }
+  ]
+}

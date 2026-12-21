@@ -1,0 +1,19 @@
+{
+  "category": "Education",
+  "refText": "Alright, so, real quick, before we jump in. If this looks scary, don't worry, it's honestly way simpler than it looks. Let's just go through it together, okay?",
+  "showText": "Hey guys, welcome back. So today we're building a little AI chatbot from scratch, and trust me, you don't need to be an expert for this. I'll walk you through every step. Alright, let's open up the code.",
+  "voices": [
+    { "name": "Jake", "tags": "youtube, ai tutorial, young, american, chill",
+      "prompt": "Male, early 20s, American. Mid pitch, clear youthful texture, close-mic. Casual conversational pace, relaxed. Chill, friendly, patient, genuine. Laid-back young YouTube creator screen-sharing an AI coding tutorial." },
+    { "name": "Ryan", "tags": "youtube, ai tutorial, young, american, warm",
+      "prompt": "Male, mid 20s, American. Mid pitch, warm youthful texture, close-mic. Easy conversational pace, natural rhythm. Warm, upbeat, patient, encouraging. Friendly young tech YouTuber talking to viewers like a buddy." },
+    { "name": "Tyler", "tags": "youtube, ai tutorial, young, american, college",
+      "prompt": "Male, early 20s, American. Mid-high pitch, bright clear texture, close-mic. Relaxed conversational pace. Calm, friendly, patient, down-to-earth. College student YouTuber explaining AI tools to beginners." },
+    { "name": "Ethan", "tags": "youtube, ai tutorial, young, american, easygoing",
+      "prompt": "Male, mid 20s, American. Mid pitch, smooth natural texture, close-mic. Easygoing conversational pace. Friendly, gentle humour, patient. Relaxed young YouTube creator walking through an AI demo on screen." },
+    { "name": "Marcus", "tags": "youtube, ai tutorial, young, american, smooth",
+      "prompt": "Male, mid 20s, American. Mid-low pitch, smooth warm youthful texture, close-mic. Steady relaxed conversational pace. Calm, confident, patient, approachable. Young AI YouTube educator chatting naturally to camera." },
+    { "name": "Chris", "tags": "youtube, ai tutorial, young, american, soft",
+      "prompt": "Male, early 20s, American. Mid pitch, soft youthful texture, close-mic. Unhurried conversational pace, casual pauses. Gentle, kind, patient, genuine. Soft-spoken young YouTuber making cozy beginner AI tutorials." }
+  ]
+}
