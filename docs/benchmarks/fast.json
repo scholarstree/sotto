@@ -1,0 +1,35 @@
+{
+  "label": "fast",
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "date": "2026-10-06",
+  "seed": 7,
+  "textChars": 170,
+  "note": "Earlier run with a different test sentence of similar length; not re-run with the others.",
+  "peakVramMiB": 20022,
+  "rows": [
+    {
+      "name": "design",
+      "ttfaMs": 77,
+      "audioS": 11.1,
+      "rtf": 0.53
+    },
+    {
+      "name": "clone",
+      "ttfaMs": 92,
+      "audioS": 11,
+      "rtf": 0.44
+    },
+    {
+      "name": "clone+direction",
+      "ttfaMs": 148,
+      "audioS": 10.2,
+      "rtf": 0.54
+    },
+    {
+      "name": "clone-long",
+      "ttfaMs": 104,
+      "audioS": 30.6,
+      "rtf": 0.43
+    }
+  ]
+}

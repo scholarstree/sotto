@@ -1,6 +1,8 @@
 # Sotto
 
-A local voice studio and MCP server for Breeze TTS 2. Design a voice from a text description, clone one from a short sample, direct the delivery in plain language, and call all of it from an MCP client. It runs on a single consumer GPU and nothing leaves the machine.
+[![tests](https://github.com/scholarstree/sotto/actions/workflows/test.yml/badge.svg)](https://github.com/scholarstree/sotto/actions/workflows/test.yml)
+
+A local voice studio and MCP server for [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2). Design a voice from a text description, clone one from a short sample, direct the delivery in plain language, and call all of it from an MCP client. It runs on a single consumer GPU and nothing leaves the machine.
 
 ![Sotto home page](docs/screenshots/home-light.png)
 
@@ -49,7 +51,34 @@ Upload or record a short sample. It is normalised with ffmpeg and transcribed wi
 
 `speak` and `design_voice` return an inline audio player (an MCP Apps resource). Audio is generated when the listener presses Play and is streamed as raw PCM, so playback starts before the render finishes. Clients that do not show the player get a link to a standalone listening page instead.
 
-Remote access uses GitHub OAuth with an allow-list of logins, plus a per-hour rate limit.
+### Local mode
+
+With no configuration the server listens on `127.0.0.1:48765` with no sign-in, for MCP clients on the same machine. It refuses to start in this mode on any non-loopback address.
+
+```bash
+./start-mcp.sh
+claude mcp add --transport http sotto http://127.0.0.1:48765/mcp   # Claude Code
+```
+
+For Cursor and other clients, add a Streamable HTTP server with the URL `http://127.0.0.1:48765/mcp`.
+
+### Remote mode
+
+Setting `GITHUB_CLIENT_ID` in `mcp/.env` switches to GitHub OAuth with an allow-list of logins. This mode also needs a public HTTPS URL, the OAuth app secret and a signing key; see `mcp/.env.example`. By default only Claude's hosted connectors may complete the OAuth flow; set `BB_MCP_ALLOWED_REDIRECT_URIS` to allow other clients.
+
+### Listen links
+
+Each `speak` or `design_voice` call creates listen and audio links containing a random 256-bit token. **The token is the only credential**: the links work without sign-in until they expire (24 hours by default, `BB_MCP_LINK_TTL_HOURS`), and the first request to one starts the generation. Treat a link like the audio itself and share it only with people who should hear it. Generations are limited per user per hour (`BB_MCP_RATE_LIMIT_PER_HOUR`, default 60).
+
+### Tests
+
+```bash
+cd mcp
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
+```
+
+The suite covers both modes, the allow-list, input limits, the rate limit, link expiry, and the streaming routes against a fake engine. It needs no GPU.
 
 ## How it fits together
 
@@ -71,23 +100,29 @@ Browser ────► web/ (Next.js) ──┘
 
 Every mode serves the same HTTP API, so the app and the MCP server work with any of them.
 
-| Mode | Engine | VRAM | Time to first audio |
-|---|---|---|---|
-| `fast` | Official PyTorch, all CUDA graphs | ~19.5 GB | ~0.1 s |
-| `lite` | Official PyTorch, decode-loop graphs only | ~9.3 GB | ~0.1 s |
-| `eager` | Official PyTorch, no graphs | ~8 GB | slower than real time |
-| `q8` | C++ port, GGUF 8-bit, Vulkan | ~4.0 GB | 0.3–1 s |
-| `q4` | C++ port, GGUF 4-bit, Vulkan | ~3.0 GB | 0.3–0.8 s |
+| Mode | Engine | Peak VRAM | Time to first audio | Real-time factor |
+|---|---|---|---|---|
+| `fast` | Official PyTorch, all CUDA graphs | 19.6 GB | 0.08–0.15 s | 0.43–0.54 |
+| `lite` | Official PyTorch, decode-loop graphs only | 9.6 GB | 0.09–0.15 s | 0.43–0.53 |
+| `q8` | C++ port, GGUF 8-bit, Vulkan | 4.4 GB | 0.25–0.80 s | 0.45–0.62 |
+| `q4` | C++ port, GGUF 4-bit, Vulkan | 3.4 GB | 0.26–0.80 s | 0.43–0.61 |
+| `eager` | Official PyTorch, no graphs | not benchmarked | | slower than real time |
 
-Measured on an RTX 3090 with `scripts/bench-engine.mjs`.
+Real-time factor is render time divided by audio length, so lower is faster and anything under 1 keeps up with playback. Each range covers four cases: a designed voice, a clone, a clone with a direction, and a 30-second clone.
+
+Measured on an RTX 3090 with only that engine loaded, using `node scripts/bench-engine.mjs <label> <engine-url>`. The raw results are in [`docs/benchmarks/`](docs/benchmarks). The `q8` and `q4` rows were re-run for this table; the `fast` and `lite` rows come from an earlier run with a different test sentence of similar length.
+
+The lowest time to first audio in each range is the designed-voice case; cloning adds the cost of encoding the reference clip.
 
 ## Setup
 
-Requirements: an NVIDIA GPU (4 GB of VRAM is enough for `q8`), Node 20+, Python 3.11+ and ffmpeg.
+Requirements: an NVIDIA GPU (about 3.5 GB of free VRAM for `q4`, 4.5 GB for `q8`), Node 20+, Python 3.11+ and ffmpeg.
 
-1. **Model and engine.** These are not included in the repo.
-   - PyTorch modes: put the Breeze TTS 2 weights in `models/breeze-tts-2/` and clone the upstream inference code into `breeze-tts/`.
-   - `q8` / `q4`: put the GGUF files in `models/breeze-gguf/` and the C++ server in `engines/breeze-cpp/`.
+1. **Model and engine.** These are not included in the repo. You need one of the two:
+   - **PyTorch modes** (`fast`, `lite`, `eager`): download the weights from [BreezeBlue/Breeze-TTS-2](https://huggingface.co/BreezeBlue/Breeze-TTS-2) into `models/breeze-tts-2/`, and clone the inference code from [breezeblue-ai/breeze-tts](https://github.com/breezeblue-ai/breeze-tts) into `breeze-tts/`.
+   - **C++ modes** (`q8`, `q4`): get the GGUF weights and the prebuilt server from [HoppouAI/Breeze-TTS-2.cpp](https://huggingface.co/HoppouAI/Breeze-TTS-2.cpp). Put the `.gguf` files in `models/breeze-gguf/` and unpack the server into `engines/breeze-cpp/dist/`.
+
+   `start-engine.sh` shows the exact paths each mode expects.
 
 2. **Web studio.**
 
@@ -103,8 +138,9 @@ Requirements: an NVIDIA GPU (4 GB of VRAM is enough for `q8`), Node 20+, Python 
    cd mcp
    python3 -m venv .venv
    .venv/bin/pip install -r requirements.txt
-   cp .env.example .env   # public URL, GitHub OAuth app, allowed logins
    ```
+
+   That is enough for local mode. For remote access, `cp .env.example .env` and fill in the remote settings.
 
 4. **Clone transcripts** (optional). Install `faster-whisper` and point `BB_WHISPER_PYTHON` in `web/.env.local` at that Python.
 
@@ -113,7 +149,7 @@ Requirements: an NVIDIA GPU (4 GB of VRAM is enough for `q8`), Node 20+, Python 
 ```bash
 MODE=q8 ./start-engine.sh             # engine API on 127.0.0.1:7860
 ./start-ui.sh                         # studio on http://localhost:3210
-./start-mcp.sh                        # MCP server on 127.0.0.1:48765
+./start-mcp.sh                        # MCP server on http://127.0.0.1:48765/mcp
 ./start-compare.sh engines.all.json   # several engines at once, for Engine Compare
 ```
 

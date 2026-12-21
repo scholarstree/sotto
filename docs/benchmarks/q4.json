@@ -1,0 +1,34 @@
+{
+  "label": "q4",
+  "gpu": "NVIDIA GeForce RTX 3090",
+  "date": "2026-12-21",
+  "seed": 7,
+  "textChars": 174,
+  "peakVramMiB": 3500,
+  "rows": [
+    {
+      "name": "design",
+      "ttfaMs": 258,
+      "audioS": 10.7,
+      "rtf": 0.56
+    },
+    {
+      "name": "clone",
+      "ttfaMs": 687,
+      "audioS": 10.2,
+      "rtf": 0.46
+    },
+    {
+      "name": "clone+direction",
+      "ttfaMs": 804,
+      "audioS": 11,
+      "rtf": 0.61
+    },
+    {
+      "name": "clone-long",
+      "ttfaMs": 717,
+      "audioS": 31.2,
+      "rtf": 0.43
+    }
+  ]
+}

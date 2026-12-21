@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Start the Breeze TTS 2 engine on 127.0.0.1:${BREEZE_PORT:-7860}. All modes speak the same HTTP API.
 #
-#   MODE=fast  (default) official PyTorch, all CUDA graphs     ~19.5 GB  TTFA ~0.1 s  ~2x realtime
-#   MODE=lite  official PyTorch, decode-loop graphs only        ~9.3 GB  TTFA ~0.1 s  ~2x realtime
-#   MODE=eager official PyTorch, no graphs                      ~8 GB    slower than realtime
-#   MODE=q8    Breeze-TTS-2.cpp, GGUF Q8_0 (Vulkan)             ~4.0 GB  TTFA 0.3-1 s ~1.2-1.9x realtime
-#   MODE=q4    Breeze-TTS-2.cpp, GGUF Q4_K (Vulkan)             ~3.0 GB  TTFA 0.3-0.8 s
-# Measured on the RTX 3090; see data/bench/*/results.json (scripts/bench-engine.mjs).
+#   MODE=fast  (default) official PyTorch, all CUDA graphs     ~19.6 GB  TTFA ~0.1 s      ~2x realtime
+#   MODE=lite  official PyTorch, decode-loop graphs only        ~9.6 GB  TTFA ~0.1 s      ~2x realtime
+#   MODE=eager official PyTorch, no graphs                      not benchmarked; slower than realtime
+#   MODE=q8    Breeze-TTS-2.cpp, GGUF Q8_0 (Vulkan)             ~4.4 GB  TTFA 0.25-0.8 s  ~1.6-2.2x realtime
+#   MODE=q4    Breeze-TTS-2.cpp, GGUF Q4_K (Vulkan)             ~3.4 GB  TTFA 0.26-0.8 s  ~1.6-2.3x realtime
+# Peak VRAM measured on an RTX 3090; see docs/benchmarks/*.json (scripts/bench-engine.mjs).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 PORT="${BREEZE_PORT:-7860}"

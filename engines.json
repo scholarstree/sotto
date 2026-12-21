@@ -1,3 +1,3 @@
 [
-  { "id": "q8", "label": "C++ Q8_0", "detail": "GGUF 8-bit · Vulkan · ~3.8 GB", "url": "http://127.0.0.1:7860", "mode": "q8" }
+  { "id": "q8", "label": "C++ Q8_0", "detail": "GGUF 8-bit · Vulkan · ~4.4 GB", "url": "http://127.0.0.1:7860", "mode": "q8" }
 ]

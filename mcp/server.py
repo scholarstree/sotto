@@ -1,11 +1,14 @@
-"""Sotto: Breeze TTS 2 as a remote MCP server (Streamable HTTP + GitHub OAuth).
+"""Sotto: Breeze TTS 2 as an MCP server (Streamable HTTP).
 
-Exposes the local Breeze TTS 2 engine (127.0.0.1:7860) to claude.ai connectors.
+Two modes, chosen by the config:
+  local   no GITHUB_CLIENT_ID set: no sign-in, loopback only. For MCP clients on the same machine.
+  remote  GitHub OAuth with an allow-list of logins, behind a public HTTPS URL (e.g. for claude.ai connectors).
+
 speak/design_voice return at once with an MCP Apps player (ui://sotto/player.html);
 the audio is generated and streamed when the user presses play, via short-lived,
 unguessable links served by this process, then saved into ../data/history.
 
-Config comes from mcp/.env (see .env.example).
+Config comes from mcp/.env (see .env.example); every setting can also be a real environment variable.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ import os
 import re
 import secrets
 import struct
+import subprocess
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -42,7 +46,7 @@ def _load_env(path: Path) -> None:
             os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
 
 
-_load_env(HERE / ".env")
+_load_env(Path(os.environ.get("BB_MCP_ENV_FILE") or HERE / ".env"))
 
 
 def _require(name: str) -> str:
@@ -68,15 +72,35 @@ def _engine() -> dict:
     except (OSError, json.JSONDecodeError, KeyError, TypeError):
         pass
     return {"url": "http://127.0.0.1:7860", "mode": ""}
-PUBLIC_URL = _require("BB_MCP_PUBLIC_URL").rstrip("/")
+
+
+def _csv(name: str) -> list[str]:
+    return [v.strip() for v in os.environ.get(name, "").split(",") if v.strip()]
+
+
 HOST = os.environ.get("BB_MCP_HOST", "127.0.0.1")
-PORT = int(os.environ.get("BB_MCP_PORT", "8765"))
+PORT = int(os.environ.get("BB_MCP_PORT", "48765"))
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+# Local mode: nothing to sign in to, so it must never be reachable from another machine.
+LOCAL_MODE = not os.environ.get("GITHUB_CLIENT_ID", "").strip()
+if LOCAL_MODE and HOST not in LOOPBACK_HOSTS:
+    raise SystemExit(
+        f"Refusing to start without sign-in on {HOST}: local mode only binds to loopback. "
+        "Set BB_MCP_HOST=127.0.0.1, or configure GitHub OAuth in mcp/.env for remote access."
+    )
+PUBLIC_URL = (os.environ.get("BB_MCP_PUBLIC_URL", "").strip() if LOCAL_MODE else _require("BB_MCP_PUBLIC_URL")).rstrip("/")
+PUBLIC_URL = PUBLIC_URL or f"http://127.0.0.1:{PORT}"
 DATA_DIR = Path(os.environ.get("BB_DATA_DIR", HERE.parent / "data"))
 VOICES_DIR = DATA_DIR / "voices"
 HISTORY_DIR = DATA_DIR / "history"
-LINKS_FILE = HERE / "state" / "links.json"
+LINKS_FILE = Path(os.environ.get("BB_MCP_STATE_DIR") or HERE / "state") / "links.json"
 
-ALLOWED_GITHUB_USERS = {u.strip().lower() for u in _require("BB_MCP_ALLOWED_GITHUB_USERS").split(",") if u.strip()}
+ALLOWED_GITHUB_USERS = set() if LOCAL_MODE else {u.strip().lower() for u in _require("BB_MCP_ALLOWED_GITHUB_USERS").split(",") if u.strip()}
+# OAuth clients that may receive authorization codes. Default: Claude's hosted connectors.
+ALLOWED_REDIRECT_URIS = _csv("BB_MCP_ALLOWED_REDIRECT_URIS") or [
+    "https://claude.ai/api/mcp/auth_callback",
+    "https://claude.com/api/mcp/auth_callback",
+]
 MAX_CHARS = 2000
 LINK_TTL_S = int(os.environ.get("BB_MCP_LINK_TTL_HOURS", "24")) * 3600
 RATE_LIMIT_PER_HOUR = int(os.environ.get("BB_MCP_RATE_LIMIT_PER_HOUR", "60"))
@@ -102,18 +126,16 @@ class AllowlistedGitHubProvider(GitHubProvider):
         return result
 
 
-auth = AllowlistedGitHubProvider(
-    client_id=_require("GITHUB_CLIENT_ID"),
-    client_secret=_require("GITHUB_CLIENT_SECRET"),
-    base_url=PUBLIC_URL,
-    jwt_signing_key=_require("BB_MCP_JWT_SIGNING_KEY"),
-    # Only Claude's hosted OAuth callbacks may receive authorization codes.
-    allowed_client_redirect_uris=[
-        "https://claude.ai/api/mcp/auth_callback",
-        "https://claude.com/api/mcp/auth_callback",
-    ],
-    cache_ttl_seconds=300,
-)
+auth = None
+if not LOCAL_MODE:
+    auth = AllowlistedGitHubProvider(
+        client_id=_require("GITHUB_CLIENT_ID"),
+        client_secret=_require("GITHUB_CLIENT_SECRET"),
+        base_url=PUBLIC_URL,
+        jwt_signing_key=_require("BB_MCP_JWT_SIGNING_KEY"),
+        allowed_client_redirect_uris=ALLOWED_REDIRECT_URIS,
+        cache_ttl_seconds=300,
+    )
 
 PLAYER_URI = "ui://sotto/player.html"
 PLAYER_HTML = (HERE / "player.html").read_text()
@@ -147,8 +169,8 @@ CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "X-
 
 
 def _check_rate_limit() -> None:
-    tok = get_access_token()
-    who = str((tok.claims or {}).get("login") if tok else "anon")
+    tok = None if LOCAL_MODE else get_access_token()
+    who = str((tok.claims or {}).get("login") if tok else "local")
     now = time.time()
     window = [t for t in _recent.get(who, []) if now - t < 3600]
     if len(window) >= RATE_LIMIT_PER_HOUR:
@@ -479,15 +501,30 @@ def design_voice(
     return _prepare("design", text, description, cfg_scale, seed, None, temperature)
 
 
+def _gpu() -> dict | None:
+    """GPU name and memory from nvidia-smi, or None when it isn't available."""
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=name,memory.used,memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=3, check=True,
+        ).stdout.strip().splitlines()[0]
+        name, used, total = (p.strip() for p in out.split(","))
+        return {"name": name, "usedMiB": int(used), "totalMiB": int(total)}
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+
+
 @mcp.tool
 async def engine_status() -> dict:
-    """Check whether the Breeze TTS engine is up."""
+    """Check whether the Breeze TTS engine is up, and how much GPU memory is in use."""
+    engine = _engine()
+    out: dict = {"engine": {"url": engine["url"], "mode": engine["mode"] or None}, "gpu": await asyncio.to_thread(_gpu)}
     try:
         async with httpx.AsyncClient(timeout=3) as client:
-            r = await client.get(f"{_engine()['url']}/health")
-        return {"status": "ok" if r.is_success else "loading", "detail": r.json() if r.is_success else None}
+            r = await client.get(f"{engine['url']}/health")
+        return {"status": "ok" if r.is_success else "loading", "detail": r.json() if r.is_success else None, **out}
     except httpx.HTTPError:
-        return {"status": "offline"}
+        return {"status": "offline", **out}
 
 
 # ---------------------------------------------------------------- routes (the 256-bit token in the path is the credential)

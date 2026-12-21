@@ -1,5 +1,8 @@
-// Benchmark a Breeze-compatible engine (/v1/audio/speech): TTFA, RTF, peak VRAM, transcript match.
+// Benchmark a Breeze-compatible engine (/v1/audio/speech): time to first audio, real-time factor, peak VRAM.
 // Usage: node scripts/bench-engine.mjs <label> [engineUrl]
+//   BENCH_VOICE=<library voice name> picks the clone reference (default "Penelope").
+// Run it with only this engine loaded: peak VRAM is the whole GPU's memory in use.
+// Audio goes to data/bench/<label>/; a summary without audio goes to docs/benchmarks/<label>.json.
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -10,7 +13,9 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const OUT = path.join(ROOT, "data/bench", label);
 fs.mkdirSync(OUT, { recursive: true });
 const voices = fs.readdirSync(path.join(ROOT, "data/voices")).map((id) => JSON.parse(fs.readFileSync(path.join(ROOT, "data/voices", id, "meta.json"))));
-const pen = voices.find((v) => v.name === "Penelope");
+const VOICE = process.env.BENCH_VOICE ?? "Penelope";
+const pen = voices.find((v) => v.name === VOICE);
+if (!pen) throw new Error(`No library voice named "${VOICE}"; set BENCH_VOICE to one of yours.`);
 const penWav = fs.readFileSync(path.join(ROOT, "data/voices", pen.id, "ref.wav"));
 const TEXT = "The lighthouse had stood empty for forty years when the new keeper arrived. She climbed the stairs slowly, lit the lamp, and watched its beam sweep out across the dark water.";
 const LONG = (TEXT + " ").repeat(3).trim();
@@ -60,5 +65,13 @@ for (const [name, fields] of cases) {
 }
 clearInterval(poll);
 fs.writeFileSync(path.join(OUT, "results.json"), JSON.stringify({ label, peakVramMiB: peak, rows }, null, 2));
+const gpu = execFileSync("nvidia-smi", ["--query-gpu=name", "--format=csv,noheader"]).toString().trim();
+const SUMMARY = path.join(ROOT, "docs/benchmarks");
+fs.mkdirSync(SUMMARY, { recursive: true });
+fs.writeFileSync(
+  path.join(SUMMARY, `${label}.json`),
+  JSON.stringify({ label, gpu, date: new Date().toISOString().slice(0, 10), seed: 7, textChars: TEXT.length, peakVramMiB: peak,
+    rows: rows.map(({ text, ...r }) => r) }, null, 2) + "\n",
+);
 console.log(label, "peak VRAM", peak, "MiB");
 for (const r of rows) console.log(`  ${r.name.padEnd(16)} TTFA ${String(r.ttfaMs).padStart(5)} ms  audio ${r.audioS}s  RTF ${r.rtf}`);
