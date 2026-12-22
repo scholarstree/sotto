@@ -109,23 +109,23 @@ It isn't bad, since it has *who*, *pace* and *attitude*. But it never says pitch
 
 **✅ Fixed** (our "Margot II")
 > `Female, 40s, British RP. Mid-low pitch, smooth clear texture. Measured unhurried pace, crisp
-> articulation. Calm, composed, quietly knowing. Seasoned executive mentor sharing candid career advice, warm
-> yet discerning.`
+> articulation. Calm, composed, quietly knowing. Seasoned lecturer explaining a subject she knows well, warm
+> yet precise.`
 
 ---
 
 **❌ Extreme and contradictory** ⚠️ (our first "Nora": the take hallucinated words and trailed off)
-> `A sleepy, low, mellow female voice, barely above a whisper, like a bedtime ASMR story, very slow.`
+> `A sleepy, low, mellow female voice, barely above a whisper, like a bedtime story, very slow.`
 
 Stacking "barely above a whisper" + "very slow" + "sleepy" pushed the model to its edges. The reference
 take mumbled ("let it in, and let it vary here"), and every clone made from it inherited the problem.
 
 **✅ Fixed** (the redesigned Nora passed transcription)
-> `A sleepy, mellow young woman speaking softly in a gentle bedtime ASMR whisper, calm and relaxed.`
+> `A sleepy, mellow young woman speaking softly in a gentle bedtime whisper, calm and relaxed.`
 
 Better still, in the official style:
 > `Female, late 20s. Soft, breathy, warm whisper. Slow, gentle cadence, unhurried pauses. Calm, soothing,
-> intimate. ASMR host guiding a bedtime wind-down.`
+> reassuring. Sleep-story narrator guiding a bedtime wind-down.`
 
 ---
 
@@ -159,20 +159,6 @@ Biography doesn't translate into sound. Keep only the audible parts: accent, ras
 
 Nothing in the official data uses numbers. Use words: *mid-low pitch, brisk pace, soft-spoken*.
 
-### 2.4 Office-politics channel templates
-
-All six below passed a 3-take transcript check on the first try 🧪 (see the "Office Politics" category in
-the library):
-
-| Voice | Prompt |
-|---|---|
-| Margot II | `Female, 40s, British RP. Mid-low pitch, smooth clear texture. Measured unhurried pace, crisp articulation. Calm, composed, quietly knowing. Seasoned executive mentor sharing candid career advice, warm yet discerning.` |
-| Penelope | `Female, mid-40s, British RP. Mid-range, velvety, clear. Moderate pace, crisp rhythmic cadence. Composed, wry, dry understated humour. Former senior executive revealing unwritten workplace rules, confidential yet authoritative.` |
-| Catherine | `Female, late 40s, soft British RP. Warm, resonant, slightly husky. Unhurried pace, gentle pauses. Empathetic, reassuring, grounded. Trusted senior colleague over coffee, candid and protective, calm authority.` |
-| Victoria | `Female, early 40s, crisp British RP. Mid-range pitch, clean precise texture. Brisk measured pace, sharp enunciation. Cool, strategic, unflappable. Boardroom strategist explaining power dynamics, discreet, quietly confident.` |
-| Dana | `Female, late 30s, General American accent. Mid-low pitch, warm smooth texture. Conversational moderate pace, clear articulation. Direct, wry, reassuring. Sharp manager who has your back, candid insider advice, grounded confidence.` |
-| Elise | `Female, mid-40s, neutral mid-Atlantic accent. Low-mid pitch, velvety, intimate close-mic texture. Unhurried conversational pace, thoughtful pauses. Calm, perceptive, quietly confident. Podcast host decoding office politics, knowing and discreet.` |
-
 ---
 
 ## 3. Preview text (it becomes the voice)
@@ -203,9 +189,9 @@ says. **The preview text matters as much as the prompt.**
 This is fine for a Stoic channel. But reuse that voice for upbeat explainers and it keeps the solemn,
 weighty delivery.
 
-**✅ In-character** (office-politics mentor)
-> `Here's what nobody tells you when you start. The loudest person in the meeting is rarely the one making
-> the decision. Watch who everyone looks at before they speak.`
+**✅ In-character** (patient tutor)
+> `Okay, let's take this one step at a time. Don't worry if it feels confusing right now. That's completely
+> normal.`
 
 **✅ In-character** (official example, cynical critic)
 > `You hear that crackle under the bassline? Yeah, that's not bad wiring, mate, that's a warning.`
@@ -246,7 +232,7 @@ differently from *"angry"*, so be precise.
 ---
 
 **❌ A direction that fights the voice**
-> (on Hazel, a deep, velvety, slow ASMR voice) `High-pitched, squeaky, hyperactive cartoon.`
+> (on a deep, velvety, slow voice) `High-pitched, squeaky, hyperactive cartoon.`
 
 Direction steers the *performance*, not the *identity*. Large identity changes either fail or wreck speaker
 similarity. **Design a new voice instead.**
@@ -262,11 +248,11 @@ similarity. **Design a new voice instead.**
 **✅ An anchored transition** (the official pattern names the trigger word)
 > `Start upbeat and casual, then at the word 'however' slow down into a serious, cautionary tone.`
 
-### Office-politics direction ideas (for Margot / Penelope)
+### Direction ideas
 
-- `Candid career mentor sharing insider advice: warm, wry and quietly confident, conversational pace.`
+- `Patient teacher explaining a new idea: warm, clear and quietly confident, conversational pace.`
 - `Lower and more confidential, as if sharing something you shouldn't say out loud.`
-- `Dry, amused disbelief, like recounting a ridiculous meeting.`
+- `Dry, amused disbelief, like recounting an unlikely story.`
 - `Firm and protective, warning the listener about a common trap.`
 - `Start lightly amused, then at the word 'but' turn calm and serious.`
 
@@ -333,8 +319,8 @@ Describe voices in a JSON spec and let the script take care of best-of-N takes, 
 samples:
 
 ```bash
-node scripts/design-voices.mjs scripts/voice-specs/office-politics.json            # all voices
-node scripts/design-voices.mjs scripts/voice-specs/office-politics.json Penelope   # just one
+node scripts/design-voices.mjs scripts/voice-specs/ai-tutorial.json          # all voices
+node scripts/design-voices.mjs scripts/voice-specs/ai-tutorial.json Elliot   # just one
 TAKES=5 node scripts/design-voices.mjs ...                                         # more takes per voice
 ```
 

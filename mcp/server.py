@@ -788,7 +788,7 @@ TRANSCRIBE_SCRIPT = HERE.parent / "scripts" / "transcribe.py"
 # Same list as the web app (web/src/lib/types.ts).
 VOICE_CATEGORIES = [
     "Conversational", "Narration", "Characters", "Social", "Education", "Ads & Promo", "Entertainment",
-    "ASMR Female", "Old Male Narration", "Stoic Narration", "Office Politics", "Kids Animation", "Grandpa",
+    "Old Male Narration", "Stoic Narration", "Kids Animation", "Grandpa",
     "Meditative News",
 ]
 _EVENT_TAGS = re.compile(r"\([^)]*\)|\[[^\]]*\]")

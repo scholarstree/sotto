@@ -1,6 +1,6 @@
 // Design voices from a spec file using Breeze's recommended prompt style, keep the best of
 // several takes (verified by transcript), save them to the library, then render a showcase line.
-// Usage: node scripts/design-voices.mjs scripts/voice-specs/office-politics.json [Name,Name]
+// Usage: node scripts/design-voices.mjs scripts/voice-specs/ai-tutorial.json [Name,Name]
 import fs from "node:fs";
 import path from "node:path";
 

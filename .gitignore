@@ -32,7 +32,3 @@ node_modules/
 CLAUDE.md
 AGENTS.md
 .claude/
-
-# Personal one-off voice scripts kept out of the repo
-scripts/calm-voices.py
-scripts/voice-specs/calm-ai-news.json

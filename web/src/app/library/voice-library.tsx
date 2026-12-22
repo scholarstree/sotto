@@ -123,6 +123,11 @@ export function VoiceLibrary() {
     );
   }, [voices, q, cat, source, onlyBookmarked]);
 
+  // Categories used by saved voices that are not in the built-in list still get a filter.
+  const extraCategories = useMemo(
+    () => [...new Set(voices.map((v) => v.category))].filter((c) => !(VOICE_CATEGORIES as readonly string[]).includes(c)).sort(),
+    [voices],
+  );
   const counts = useMemo(() => {
     const m: Record<string, number> = { All: voices.length };
     for (const v of voices) m[v.category] = (m[v.category] ?? 0) + 1;
@@ -192,7 +197,7 @@ export function VoiceLibrary() {
           </button>
         </div>
         <div className="mt-4 flex gap-1.5 overflow-x-auto pb-1">
-          {(["All", ...VOICE_CATEGORIES] as const).map((c) => (
+          {(["All", ...VOICE_CATEGORIES, ...extraCategories] as (VoiceCategory | "All")[]).map((c) => (
             <button
               key={c}
               onClick={() => setCat(c)}
