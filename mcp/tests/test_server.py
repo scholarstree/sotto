@@ -725,3 +725,8 @@ async def test_every_tool_is_registered(server):
         "speak", "design_voice", "generate_music", "render_script", "mix", "list_voices", "save_voice", "clone_voice",
         "list_takes", "get_take", "delete_take", "transcribe", "export", "set_speech_model", "engine_status",
     }
+
+
+def test_timestamps_never_repeat(server):
+    stamps = [server._timestamp() for _ in range(500)]
+    assert stamps == sorted(set(stamps)) and stamps[0].endswith("Z") and len(stamps[0]) == 24

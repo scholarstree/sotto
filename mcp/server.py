@@ -483,9 +483,19 @@ async def _engine_stream(job: Job):
                     raise ToolError("The Breeze TTS engine is offline (start it with ./start-engine.sh).")
 
 
+_last_stamp = 0
+
+
+def _timestamp() -> str:
+    """UTC time to the millisecond, never the same twice, so that takes saved in quick succession keep their order."""
+    global _last_stamp
+    _last_stamp = max(time.time_ns() // 1_000_000, _last_stamp + 1)
+    return datetime.fromtimestamp(_last_stamp / 1000, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def _save_history(item: dict, wav: bytes) -> str:
     item = {"id": _new_id(), **{k: v for k, v in item.items() if v is not None}}
-    item["createdAt"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    item["createdAt"] = _timestamp()
     HISTORY_DIR.mkdir(parents=True, exist_ok=True)
     (HISTORY_DIR / f"{item['id']}.wav").write_bytes(wav)
     (HISTORY_DIR / f"{item['id']}.json").write_text(json.dumps(item, indent=2))
@@ -1079,7 +1089,7 @@ def _new_voice(name: str, description: str, category: str, tags: list[str] | Non
     voice = {
         "id": _new_id(), "name": name[:60], "description": (description or "").strip()[:300], "category": category,
         "tags": [str(t).strip() for t in (tags or []) if str(t).strip()][:8], "language": "en", "duration": seconds,
-        "createdAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "createdAt": _timestamp(),
         **{k: v for k, v in fields.items() if v is not None},
     }
     d = VOICES_DIR / voice["id"]
