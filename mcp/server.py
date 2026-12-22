@@ -178,8 +178,13 @@ mcp = FastMCP(
         "Call list_voices to find a voice, then speak; design_voice creates speech in a voice described in words. "
         "generate_music makes an instrumental track from a description, and speak takes an optional `music` "
         "description to put a backing track under the speech. "
-        "All of these return immediately with an audio player shown to the user; audio is generated and streamed "
-        "when the user presses play. If the client shows no player, give the user the listen_url."
+        "By default these return immediately with an audio player shown to the user; audio is generated and "
+        "streamed when the user presses play. If the client shows no player, give the user the listen_url. "
+        "To build something in several steps, pass wait=true: the tool then generates first and returns a take "
+        "`id`. Typical chains: design_voice(wait=true) then save_voice; render_script for a multi-speaker script, "
+        "then transcribe to check the words and render_script again reusing the good lines; "
+        "generate_music(wait=true) then mix; export for an MP3 at a standard loudness. "
+        "list_takes and get_take find earlier work."
     ),
     auth=auth,
 )
@@ -192,14 +197,14 @@ _jobs: dict[str, "Job"] = {}
 CORS = {"Access-Control-Allow-Origin": "*", "Access-Control-Expose-Headers": "X-Sample-Rate"}
 
 
-def _check_rate_limit() -> None:
+def _check_rate_limit(n: int = 1) -> None:
     tok = None if LOCAL_MODE else get_access_token()
     who = str((tok.claims or {}).get("login") if tok else "local")
     now = time.time()
     window = [t for t in _recent.get(who, []) if now - t < 3600]
-    if len(window) >= RATE_LIMIT_PER_HOUR:
+    if len(window) + n > RATE_LIMIT_PER_HOUR:
         raise ToolError(f"Rate limit reached ({RATE_LIMIT_PER_HOUR} generations/hour). Try again later.")
-    window.append(now)
+    window.extend([now] * n)
     _recent[who] = window
 
 
@@ -244,22 +249,26 @@ def _active_level_db(wav: bytes) -> float:
     return 10 * math.log10(total / count) if count else -90.0
 
 
-def _mix_args(speech: str, music: str, out: str, speech_s: float, music_gain_db: float) -> list[str]:
-    """ffmpeg arguments to lay speech over music: the music plays louder before and after the voice,
-    drops under it, and repeats if it is shorter than the speech."""
-    total = MIX_INTRO_S + speech_s + MIX_OUTRO_S
+def _mix_args(
+    speech: str, music: str, out: str, speech_s: float, music_gain_db: float,
+    intro: float = MIX_INTRO_S, outro: float = MIX_OUTRO_S, duck: bool = True,
+) -> list[str]:
+    """ffmpeg arguments to lay speech over music. With duck, the music plays louder before and after
+    the voice and drops under it. The music repeats if it is shorter than the speech."""
+    total = intro + speech_s + outro
     under, lifted = 10 ** (music_gain_db / 20), 10 ** ((music_gain_db + DUCK_LIFT_DB) / 20)
-    down, up = max(MIX_INTRO_S - RAMP_S, 0), MIX_INTRO_S + speech_s
+    down, up = max(intro - RAMP_S, 0), intro + speech_s
     envelope = (
         f"if(lt(t,{down:.4f}),{lifted:.4f},"
         f"if(lt(t,{down + RAMP_S:.4f}),{lifted:.4f}+({under:.4f}-{lifted:.4f})*(t-{down:.4f})/{RAMP_S:.4f},"
         f"if(lt(t,{up:.4f}),{under:.4f},"
         f"if(lt(t,{up + RAMP_S:.4f}),{under:.4f}+({lifted:.4f}-{under:.4f})*(t-{up:.4f})/{RAMP_S:.4f},{lifted:.4f}))))"
     ).replace(",", "\\,")
-    fade = min(max(MIX_OUTRO_S, 0.3), 3)
+    volume = f"volume='{envelope}':eval=frame" if duck and (intro > 0 or outro > 0) else f"volume={under:.4f}"
+    fade = min(max(outro, 0.3), 3)
     graph = ";".join([
-        f"[0:a]aresample=44100,pan=stereo|c0=c0|c1=c0,adelay={round(MIX_INTRO_S * 1000)}:all=1,apad=whole_dur={total:.4f}[voice]",
-        f"[1:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,volume='{envelope}':eval=frame,"
+        f"[0:a]aresample=44100,pan=stereo|c0=c0|c1=c0,adelay={round(intro * 1000)}:all=1,apad=whole_dur={total:.4f}[voice]",
+        f"[1:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,{volume},"
         f"afade=t=in:d=0.5,afade=t=out:st={total - fade:.4f}:d={fade:.4f}[bed]",
         "[voice][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.97[out]",
     ])
@@ -270,8 +279,11 @@ def _mix_args(speech: str, music: str, out: str, speech_s: float, music_gain_db:
     ]
 
 
-async def _mix(speech_wav: bytes, music_wav: bytes) -> bytes:
-    """Mix speech over music with ffmpeg; the music is set MIX_LEVEL_DB relative to the measured voice."""
+async def _mix(
+    speech_wav: bytes, music_wav: bytes, level_db: float = MIX_LEVEL_DB,
+    intro: float = MIX_INTRO_S, outro: float = MIX_OUTRO_S, duck: bool = True,
+) -> bytes:
+    """Mix speech over music with ffmpeg; the music is set level_db relative to the measured voice."""
     speech_db, music_db = await asyncio.gather(
         asyncio.to_thread(_active_level_db, speech_wav), asyncio.to_thread(_active_level_db, music_wav)
     )
@@ -280,7 +292,10 @@ async def _mix(speech_wav: bytes, music_wav: bytes) -> bytes:
         speech, music, out = Path(d, "speech.wav"), Path(d, "music.wav"), Path(d, "mix.wav")
         speech.write_bytes(speech_wav)
         music.write_bytes(music_wav)
-        args = _mix_args(str(speech), str(music), str(out), len(pcm) / 2 / channels / rate, speech_db + MIX_LEVEL_DB - music_db)
+        args = _mix_args(
+            str(speech), str(music), str(out), len(pcm) / 2 / channels / rate, speech_db + level_db - music_db,
+            intro, outro, duck,
+        )
         try:
             proc = await asyncio.create_subprocess_exec(
                 "ffmpeg", *args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
@@ -525,26 +540,8 @@ async def _run_job(job: Job) -> None:
                 "duration": _wav_seconds(speech_wav), "elapsedMs": elapsed(), "ttfaMs": round(ttfa * 1000),
             }, speech_wav)
             if music:
-                t1 = time.perf_counter()
-                length = math.ceil(min(max(MIX_INTRO_S + _wav_seconds(speech_wav) + MIX_OUTRO_S, 10), BACKING_MAX_S))
-                music_wav, label = await _music_generate(music, length, spec["seed"])
-                music_id = _save_history({
-                    "mode": "music", "text": music, "cfgScale": 0, "seed": spec["seed"],
-                    "duration": _wav_seconds(music_wav), "elapsedMs": round((time.perf_counter() - t1) * 1000),
-                    "ttfaMs": 0, "engineLabel": label,
-                }, music_wav)
-                t2 = time.perf_counter()
-                mixed = await _mix(speech_wav, music_wav)
-                history_id = _save_history({
-                    "mode": "mix", "text": spec["text"], "voiceId": spec.get("voiceId"), "voiceName": spec.get("voiceName"),
-                    "cfgScale": 0, "seed": spec["seed"], "duration": _wav_seconds(mixed),
-                    "elapsedMs": round((time.perf_counter() - t2) * 1000), "ttfaMs": 0, "engineLabel": "Voice + music",
-                    "mix": {
-                        "speechId": history_id, "musicId": music_id, "musicPrompt": music, "levelDb": MIX_LEVEL_DB,
-                        "duck": True, "intro": MIX_INTRO_S, "outro": MIX_OUTRO_S,
-                    },
-                }, mixed)
-                await _push_wav(job, mixed)
+                history_id = await _add_music(history_id, speech_wav, spec["text"], spec, music, spec["seed"])
+                await _push_wav(job, (HISTORY_DIR / f"{history_id}.wav").read_bytes())
         _update_link(job.token, status="done", history_id=history_id)
         await job.finish()
     except ToolError as e:
@@ -664,7 +661,7 @@ def list_voices(query: str | None = None, category: str | None = None) -> list[d
 
 
 @mcp.tool(app=AppConfig(resource_uri=PLAYER_URI))
-def speak(
+async def speak(
     text: str,
     voice: str | None = None,
     direction: str | None = None,
@@ -672,6 +669,7 @@ def speak(
     seed: int | None = None,
     temperature: float = DEFAULT_TEMPERATURE,
     music: str | None = None,
+    wait: bool = False,
 ) -> dict:
     """Speak text (English or Chinese, up to 2000 characters) with an inline streaming audio player.
 
@@ -685,36 +683,45 @@ def speak(
       electric piano and warm pads, 80 BPM". It plays for a few seconds before and after the voice and is
       lowered while the voice speaks. Needs the music engine; with it the audio starts after the whole
       clip is ready instead of streaming as it generates.
+    wait: false (default) returns at once with a player and generates when the user presses play; true
+      generates now and returns the take `id`, for use with mix, save_voice, transcribe and export.
     """
     v = _find_voice(voice) if voice else (_find_voice(DEFAULT_VOICE) if DEFAULT_VOICE else None)
-    return _prepare("tts", text, DEFAULT_DIRECTION if direction is None else direction, cfg_scale, seed, v, temperature, music)
+    out = _prepare("tts", text, DEFAULT_DIRECTION if direction is None else direction, cfg_scale, seed, v, temperature, music)
+    return await _finish_now(out) if wait else out
 
 
 @mcp.tool(app=AppConfig(resource_uri=PLAYER_URI))
-def generate_music(prompt: str, duration: float = 30, seed: int | None = None) -> dict:
+async def generate_music(prompt: str, duration: float = 30, seed: int | None = None, wait: bool = False) -> dict:
     """Generate an instrumental music track from a description, with an inline audio player.
 
     prompt: genre, instruments, mood and tempo, e.g. "jazz trio, brushed drums, upright bass and mellow
       Rhodes piano, smoky and relaxed, 72 BPM". Describe what should be there; the model does not sing words.
     duration: seconds, 5-380, default 30. When the music engine has fallen back to its CPU model the limit is 120.
     seed: set for reproducible output; omitted = random.
+    wait: true generates now and returns the track `id`, to pass to mix as music_id.
     """
-    return _prepare_music(prompt, duration, seed)
+    out = _prepare_music(prompt, duration, seed)
+    return await _finish_now(out) if wait else out
 
 
 @mcp.tool(app=AppConfig(resource_uri=PLAYER_URI))
-def design_voice(
-    description: str, text: str, seed: int | None = None, cfg_scale: float = DEFAULT_CFG, temperature: float = DEFAULT_TEMPERATURE
+async def design_voice(
+    description: str, text: str, seed: int | None = None, cfg_scale: float = DEFAULT_CFG,
+    temperature: float = DEFAULT_TEMPERATURE, wait: bool = False,
 ) -> dict:
     """Speak `text` in a brand-new voice described in words, e.g. "a warm, gravelly old sailor, slow and amused".
 
     Shows an inline streaming player. Re-run with a different seed for another take.
     cfg_scale: 0.5-8, default 2; raise toward 4 to follow the description more closely.
     temperature: 0-2, default 0; the model's own default is 0.9.
+    wait: true generates now and returns the take `id`; pass it to save_voice to keep the voice in the library.
+      A 6-12 second `text` makes the best reference.
     """
     if not description.strip():
         raise ToolError("A voice description is required.")
-    return _prepare("design", text, description, cfg_scale, seed, None, temperature)
+    out = _prepare("design", text, description, cfg_scale, seed, None, temperature)
+    return await _finish_now(out) if wait else out
 
 
 def _gpu() -> dict | None:
@@ -734,7 +741,11 @@ def _gpu() -> dict | None:
 async def engine_status() -> dict:
     """Check whether the Breeze TTS engine and the music engine are up, and how much GPU memory is in use."""
     engine = _engine()
-    out: dict = {"engine": {"url": engine["url"], "mode": engine["mode"] or None}, "gpu": await asyncio.to_thread(_gpu)}
+    out: dict = {
+        "engine": {"url": engine["url"], "mode": engine["mode"] or None},
+        "models": _models(),
+        "gpu": await asyncio.to_thread(_gpu),
+    }
     async with httpx.AsyncClient(timeout=3) as client:
         try:
             m = (await client.get(f"{MUSIC_URL}/health")).json()
@@ -749,6 +760,552 @@ async def engine_status() -> dict:
             return {"status": "ok" if r.is_success else "loading", "detail": r.json() if r.is_success else None, **out}
         except httpx.HTTPError:
             return {"status": "offline", **out}
+
+
+# ---------------------------------------------------------------- tools that finish before they return
+#
+# The player tools above return at once and generate on Play. The tools below (and the player
+# tools with wait=True) generate first and return a take id, so a client can chain steps:
+# design a voice, save it, render a script, check the transcript, mix in music, export.
+
+SPEECH_MODES = {"tts", "design", "clone-preview", "compare", "script", "script-line"}
+MAX_SCRIPT_LINES = 60
+MAX_SCRIPT_CHARS = 12000
+VOICE_REF_MIN_S, VOICE_REF_MAX_S = 2, 30
+EXPORTS_DIR = DATA_DIR / "exports"
+WHISPER_PYTHON = os.environ.get("BB_WHISPER_PYTHON", "python3")
+TRANSCRIBE_SCRIPT = HERE.parent / "scripts" / "transcribe.py"
+# Same list as the web app (web/src/lib/types.ts).
+VOICE_CATEGORIES = [
+    "Conversational", "Narration", "Characters", "Social", "Education", "Ads & Promo", "Entertainment",
+    "ASMR Female", "Old Male Narration", "Stoic Narration", "Office Politics", "Kids Animation", "Grandpa",
+    "Meditative News",
+]
+_EVENT_TAGS = re.compile(r"\([^)]*\)|\[[^\]]*\]")
+
+
+def _spoken_text(text: str) -> str:
+    """Text without inline vocal events such as (laugh)."""
+    return re.sub(r"\s+", " ", _EVENT_TAGS.sub("", text)).strip()
+
+
+def _load_take(take_id: str) -> tuple[dict, Path]:
+    if not isinstance(take_id, str) or not ID_RE.match(take_id):
+        raise ToolError(f"Take {take_id!r} not found. Use list_takes to see what exists.")
+    wav = HISTORY_DIR / f"{take_id}.wav"
+    try:
+        item = json.loads((HISTORY_DIR / f"{take_id}.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        raise ToolError(f"Take {take_id!r} not found. Use list_takes to see what exists.")
+    if not wav.exists():
+        raise ToolError(f"The audio of take {take_id!r} is missing.")
+    return item, wav
+
+
+def _summary(item: dict) -> dict:
+    out = {
+        "id": item["id"],
+        "kind": item.get("mode"),
+        "text": item.get("text"),
+        "voice": item.get("voiceName"),
+        "direction": item.get("instruction"),
+        "music": (item.get("mix") or {}).get("musicPrompt"),
+        "duration_s": item.get("duration"),
+        "seed": item.get("seed"),
+        "created_at": item.get("createdAt"),
+    }
+    if LOCAL_MODE:  # the client is on this machine, so it can read the file directly
+        out["file"] = str(HISTORY_DIR / f"{item['id']}.wav")
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def _finished(item: dict) -> dict:
+    """Describe a finished take, with fresh listen and download links."""
+    token = secrets.token_urlsafe(32)
+    spec = {"mode": item["mode"], "text": item["text"], "voiceName": item.get("voiceName"), "seed": item.get("seed", 0)}
+    links = _load_links()
+    links[token] = {"spec": spec, "status": "done", "history_id": item["id"], "expires": time.time() + LINK_TTL_S}
+    _save_links(links)
+    urls = _urls(token)
+    return {**_summary(item), "mode": item["mode"], **urls}
+
+
+def _item(history_id: str) -> dict:
+    return json.loads((HISTORY_DIR / f"{history_id}.json").read_text())
+
+
+async def _finish_now(result: dict) -> dict:
+    """Run the generation a player tool registered, instead of waiting for Play."""
+    token = result["listen_url"].rsplit("/", 1)[1]
+    job = _jobs[token] = Job(token, _get_link(token)["spec"])
+    await _run_job(job)
+    if job.error:
+        raise ToolError(job.error)
+    item = _item(_get_link(token)["history_id"])
+    return {**result, **_summary(item), "note": "Generated. Pass `id` to mix, save_voice, transcribe or export."}
+
+
+async def _speech_wav(spec: dict) -> tuple[bytes, int]:
+    """Render one piece of speech to the end. Returns (WAV, ms to first audio)."""
+    job, chunks, t0, ttfa = Job("", spec), [], time.perf_counter(), 0.0
+    async for chunk in _engine_stream(job):
+        if not ttfa:
+            ttfa = time.perf_counter() - t0
+        chunks.append(chunk)
+    pcm = b"".join(chunks)
+    pcm = pcm[: len(pcm) - len(pcm) % 2]
+    if not pcm:
+        raise ToolError("The engine returned no audio.")
+    return _pcm16_to_wav(pcm, job.sample_rate), round(ttfa * 1000)
+
+
+async def _add_music(speech_id: str, speech_wav: bytes, text: str, voice: dict, music: str, seed: int) -> str:
+    """Generate a backing track for a finished piece of speech and mix them. Returns the mix's id."""
+    length = math.ceil(min(max(MIX_INTRO_S + _wav_seconds(speech_wav) + MIX_OUTRO_S, 10), BACKING_MAX_S))
+    t0 = time.perf_counter()
+    music_wav, label = await _music_generate(music, length, seed)
+    music_id = _save_history({
+        "mode": "music", "text": music, "cfgScale": 0, "seed": seed, "duration": _wav_seconds(music_wav),
+        "elapsedMs": round((time.perf_counter() - t0) * 1000), "ttfaMs": 0, "engineLabel": label,
+    }, music_wav)
+    return await _save_mix(speech_id, speech_wav, text, voice, music_id, music_wav, music, seed)
+
+
+async def _save_mix(
+    speech_id: str, speech_wav: bytes, text: str, voice: dict, music_id: str, music_wav: bytes, music: str, seed: int,
+    level_db: float = MIX_LEVEL_DB, intro: float = MIX_INTRO_S, outro: float = MIX_OUTRO_S, duck: bool = True,
+) -> str:
+    t0 = time.perf_counter()
+    mixed = await _mix(speech_wav, music_wav, level_db, intro, outro, duck)
+    return _save_history({
+        "mode": "mix", "text": text, "voiceId": voice.get("voiceId"), "voiceName": voice.get("voiceName"),
+        "cfgScale": 0, "seed": seed, "duration": _wav_seconds(mixed),
+        "elapsedMs": round((time.perf_counter() - t0) * 1000), "ttfaMs": 0, "engineLabel": "Voice + music",
+        "mix": {"speechId": speech_id, "musicId": music_id, "musicPrompt": music, "levelDb": level_db,
+                "duck": duck, "intro": intro, "outro": outro},
+    }, mixed)
+
+
+@mcp.tool(app=AppConfig(resource_uri=PLAYER_URI))
+async def render_script(lines: list[dict], music: str | None = None, gap_s: float = 0.35, seed: int | None = None) -> dict:
+    """Render a script with one or more speakers into a single finished audio file.
+
+    lines: in order, each {"text": "...", "voice": "<id or exact name from list_voices>", "direction": "..."}.
+      voice and direction are optional. To keep a line from an earlier render and redo only the others,
+      pass {"take": "<line id>"} in its place; the ids are in the `lines` this tool returns.
+    music: describe an instrumental backing track to put under the whole script (needs the music engine).
+    gap_s: silence between lines, 0-3 seconds, default 0.35.
+    seed: used for every line whose voice has no pinned seed; omitted = random per line.
+    Returns the finished take (`id`, links) and one entry per line with its own id, start time and length.
+    """
+    if not isinstance(lines, list) or not lines:
+        raise ToolError("A script needs at least one line.")
+    if len(lines) > MAX_SCRIPT_LINES:
+        raise ToolError(f"A script is limited to {MAX_SCRIPT_LINES} lines; split it into several calls.")
+    gap_s = min(max(float(gap_s), 0.0), 3.0)
+    music = (music or "").strip() or None
+    if music and len(music) > MAX_MUSIC_PROMPT_CHARS:
+        raise ToolError(f"The music description is limited to {MAX_MUSIC_PROMPT_CHARS} characters.")
+
+    # Check everything before rendering anything.
+    plan: list[dict] = []
+    for n, line in enumerate(lines, 1):
+        if not isinstance(line, dict):
+            raise ToolError(f"Line {n} must be an object with `text` or `take`.")
+        if line.get("take"):
+            item, path = _load_take(line["take"])
+            if item.get("mode") not in SPEECH_MODES or item.get("mode") == "script":
+                raise ToolError(f"Line {n}: take {line['take']!r} is not a single spoken line.")
+            plan.append({"item": item, "wav": path.read_bytes()})
+            continue
+        text = str(line.get("text") or "").strip()
+        if not text:
+            raise ToolError(f"Line {n} has no text.")
+        if len(text) > MAX_CHARS:
+            raise ToolError(f"Line {n} is over {MAX_CHARS} characters; split it into shorter lines.")
+        voice = _find_voice(line["voice"]) if line.get("voice") else (_find_voice(DEFAULT_VOICE) if DEFAULT_VOICE else None)
+        direction = line.get("direction")
+        direction = (DEFAULT_DIRECTION if direction is None else str(direction)).strip()[:500] or None
+        line_seed = line.get("seed", voice.get("seed") if voice else None)
+        line_seed = int(line_seed if line_seed is not None else seed if seed is not None else secrets.randbelow(2**31))
+        spec = {"mode": "script-line", "text": text, "instruction": direction, "cfgScale": DEFAULT_CFG, "seed": line_seed,
+                "temperature": DEFAULT_TEMPERATURE}
+        if voice:
+            spec.update(voiceId=voice["id"], voiceName=voice.get("name"), refText=voice.get("refText", ""))
+        plan.append({"spec": spec})
+    if sum(len(p["spec"]["text"]) for p in plan if "spec" in p) > MAX_SCRIPT_CHARS:
+        raise ToolError(f"A script is limited to {MAX_SCRIPT_CHARS} characters in total; split it into several calls.")
+    _check_rate_limit(max(1, sum("spec" in p for p in plan)))
+
+    t0 = time.perf_counter()
+    for p in plan:
+        if "spec" in p:
+            spec, t1 = p["spec"], time.perf_counter()
+            p["wav"], ttfa = await _speech_wav(spec)
+            line_id = _save_history({
+                "mode": "script-line", "text": spec["text"], "instruction": spec["instruction"],
+                "voiceId": spec.get("voiceId"), "voiceName": spec.get("voiceName"), "cfgScale": spec["cfgScale"],
+                "seed": spec["seed"], "duration": _wav_seconds(p["wav"]),
+                "elapsedMs": round((time.perf_counter() - t1) * 1000), "ttfaMs": ttfa,
+            }, p["wav"])
+            p["item"] = _item(line_id)
+
+    rates = {_wav_info(p["wav"])[:2] for p in plan}
+    if len(rates) != 1 or next(iter(rates))[1] != 1:
+        raise ToolError("The lines do not share one audio format, so they cannot be joined. Re-render the reused takes.")
+    rate = next(iter(rates))[0]
+    silence = b"\0\0" * round(gap_s * rate)
+    pcm, out_lines, at = [], [], 0.0
+    for n, p in enumerate(plan):
+        if n:
+            pcm.append(silence)
+            at += len(silence) / 2 / rate
+        body = _wav_info(p["wav"])[2]
+        pcm.append(body)
+        out_lines.append({
+            "line": n + 1, "id": p["item"]["id"], "voice": p["item"].get("voiceName"), "text": p["item"]["text"],
+            "start_s": round(at, 2), "duration_s": round(len(body) / 2 / rate, 2), "reused": "spec" not in p,
+        })
+        at += len(body) / 2 / rate
+    speech_wav = _pcm16_to_wav(b"".join(pcm), rate)
+    text = "\n".join(f"{line['voice'] or 'Voice'}: {line['text']}" for line in out_lines)
+    voices = sorted({line["voice"] for line in out_lines if line["voice"]})
+    voice = {"voiceName": ", ".join(voices) or None}
+    script_seed = int(seed if seed is not None else plan[0]["item"].get("seed", 0))
+    final_id = _save_history({
+        "mode": "script", "text": text, "voiceName": voice["voiceName"], "cfgScale": DEFAULT_CFG, "seed": script_seed,
+        "duration": _wav_seconds(speech_wav), "elapsedMs": round((time.perf_counter() - t0) * 1000), "ttfaMs": 0,
+        "script": {"gap": gap_s, "lines": [{k: line[k] for k in ("id", "start_s", "duration_s")} for line in out_lines]},
+    }, speech_wav)
+    if music:
+        final_id = await _add_music(final_id, speech_wav, text, voice, music, script_seed)
+    return {**_finished(_item(final_id)), "lines": out_lines}
+
+
+@mcp.tool(app=AppConfig(resource_uri=PLAYER_URI))
+async def mix(
+    speech_id: str, music_id: str, level_db: float = MIX_LEVEL_DB, intro_s: float = MIX_INTRO_S,
+    outro_s: float = MIX_OUTRO_S, duck: bool = True,
+) -> dict:
+    """Put an existing spoken take over an existing music track and return the finished mix.
+
+    speech_id: a spoken take or a rendered script. music_id: a track from generate_music.
+    level_db: music level under the voice, relative to the voice, -40 to 0, default -18.
+    intro_s / outro_s: seconds of music before and after the voice, 0-30, defaults 3 and 4.
+    duck: play the music louder before and after the voice than under it (default true).
+    The track repeats if it is shorter than the speech. Needs ffmpeg.
+    """
+    speech, speech_path = _load_take(speech_id)
+    track, track_path = _load_take(music_id)
+    if speech.get("mode") not in SPEECH_MODES:
+        raise ToolError(f"Take {speech_id!r} is not speech. Pass a spoken take or a rendered script as speech_id.")
+    if track.get("mode") != "music":
+        raise ToolError(f"Take {music_id!r} is not a music track. Create one with generate_music(wait=true).")
+    mix_id = await _save_mix(
+        speech["id"], speech_path.read_bytes(), speech["text"], speech, track["id"], track_path.read_bytes(),
+        track["text"], int(track.get("seed", 0)), min(max(float(level_db), -40.0), 0.0),
+        min(max(float(intro_s), 0.0), 30.0), min(max(float(outro_s), 0.0), 30.0), bool(duck),
+    )
+    return _finished(_item(mix_id))
+
+
+@mcp.tool
+def list_takes(kind: str | None = None, query: str | None = None, limit: int = 20) -> list[dict]:
+    """List saved takes, newest first.
+
+    kind: "speech" (spoken takes), "script", "music", "mix", or omit for everything.
+    query: only takes whose text, voice or direction contains this.
+    limit: 1-100, default 20.
+    """
+    wanted = {"speech": SPEECH_MODES - {"script"}, "script": {"script"}, "music": {"music"}, "mix": {"mix"}}.get(kind or "")
+    if kind and wanted is None:
+        raise ToolError('kind must be "speech", "script", "music" or "mix".')
+    items = []
+    for meta in HISTORY_DIR.glob("*.json") if HISTORY_DIR.exists() else []:
+        try:
+            item = json.loads(meta.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        if wanted and item.get("mode") not in wanted:
+            continue
+        hay = " ".join(str(item.get(k) or "") for k in ("text", "voiceName", "instruction")).lower()
+        if query and query.lower() not in hay:
+            continue
+        items.append(item)
+    items.sort(key=lambda i: i.get("createdAt", ""), reverse=True)
+    out = []
+    for item in items[: min(max(int(limit), 1), 100)]:
+        s = _summary(item)
+        if len(s.get("text") or "") > 200:
+            s["text"] = s["text"][:200] + "…"
+        out.append(s)
+    return out
+
+
+@mcp.tool
+def get_take(take_id: str) -> dict:
+    """Details of one take, with fresh links to listen to it and download it."""
+    item, _ = _load_take(take_id)
+    out = _finished(item)
+    for key in ("mix", "script"):
+        if item.get(key):
+            out[key] = item[key]
+    return out
+
+
+@mcp.tool
+def delete_take(take_id: str) -> dict:
+    """Delete one take (its audio and record) from history. Library voices are not affected."""
+    item, wav = _load_take(take_id)
+    wav.unlink(missing_ok=True)
+    (HISTORY_DIR / f"{item['id']}.json").unlink(missing_ok=True)
+    for export in EXPORTS_DIR.glob(f"{item['id']}.*") if EXPORTS_DIR.exists() else []:
+        export.unlink(missing_ok=True)
+    return {"deleted": item["id"]}
+
+
+def _new_voice(name: str, description: str, category: str, tags: list[str] | None, wav: bytes, **fields) -> dict:
+    name = (name or "").strip()
+    if not name:
+        raise ToolError("A name is required.")
+    if any(v.get("name", "").lower() == name.lower() for v in _load_voices()):
+        raise ToolError(f"A voice named {name!r} already exists; pick another name.")
+    seconds = _wav_seconds(wav)
+    if seconds < VOICE_REF_MIN_S:
+        raise ToolError(f"The reference needs at least {VOICE_REF_MIN_S} seconds of speech; this one has {seconds:.1f}.")
+    category = next((c for c in VOICE_CATEGORIES if c.lower() == (category or "").strip().lower()), None)
+    if category is None:
+        raise ToolError("category must be one of: " + ", ".join(VOICE_CATEGORIES))
+    voice = {
+        "id": _new_id(), "name": name[:60], "description": (description or "").strip()[:300], "category": category,
+        "tags": [str(t).strip() for t in (tags or []) if str(t).strip()][:8], "language": "en", "duration": seconds,
+        "createdAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        **{k: v for k, v in fields.items() if v is not None},
+    }
+    d = VOICES_DIR / voice["id"]
+    d.mkdir(parents=True)
+    (d / "ref.wav").write_bytes(wav)
+    (d / "meta.json").write_text(json.dumps(voice, indent=2))
+    return {k: voice.get(k) for k in ("id", "name", "description", "category", "tags", "duration", "seed")}
+
+
+@mcp.tool
+def save_voice(
+    take_id: str, name: str, description: str = "", category: str = "Conversational", tags: list[str] | None = None
+) -> dict:
+    """Save the voice of a spoken take to the library, so speak and render_script can reuse it by name.
+
+    take_id: a single spoken take of 2-30 seconds, usually from design_voice(wait=true). 6-12 seconds works best.
+    category: one of the library categories (see list_voices), default "Conversational".
+    The take's seed is pinned to the voice so it sounds the same each time.
+    """
+    item, path = _load_take(take_id)
+    if item.get("mode") not in SPEECH_MODES - {"script"}:
+        raise ToolError("Only a single spoken take can be saved as a voice.")
+    if float(item.get("duration", 0)) > VOICE_REF_MAX_S:
+        raise ToolError(f"The take is over {VOICE_REF_MAX_S} seconds; use a shorter one as the reference.")
+    ref_text = _spoken_text(item.get("text", ""))
+    if not ref_text:
+        raise ToolError("The take has no spoken words to use as a reference transcript.")
+    return _new_voice(
+        name, description, category, tags, path.read_bytes(), source="design", refText=ref_text,
+        designPrompt=item.get("instruction"), seed=item.get("seed"),
+    )
+
+
+async def _ffmpeg(*args: str) -> None:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args,
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE,
+        )
+    except FileNotFoundError:
+        raise ToolError("ffmpeg is needed for this and was not found.")
+    _, err = await proc.communicate()
+    if proc.returncode != 0:
+        raise ToolError(f"ffmpeg failed: {err.decode(errors='replace')[-300:]}")
+
+
+async def _whisper(path: Path) -> dict:
+    """Transcribe a clip with scripts/transcribe.py (faster-whisper, CPU)."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            WHISPER_PYTHON, "-I", str(TRANSCRIBE_SCRIPT), str(path),
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        out, err = await asyncio.wait_for(proc.communicate(), 300)
+    except (FileNotFoundError, asyncio.TimeoutError) as e:
+        raise ToolError(f"Transcription could not run ({type(e).__name__}). Set BB_WHISPER_PYTHON to a Python with faster-whisper.")
+    if proc.returncode != 0:
+        raise ToolError(
+            "Transcription failed. Set BB_WHISPER_PYTHON to a Python with faster-whisper installed. "
+            + err.decode(errors="replace").strip().splitlines()[-1][:200]
+        )
+    return json.loads(out.decode().strip().splitlines()[-1])
+
+
+_UNITS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+_TENS = {w: n for n, w in zip(range(20, 100, 10), "twenty thirty forty fifty sixty seventy eighty ninety".split())}
+_NUMBER_WORDS = {**{w: n for n, w in enumerate(_UNITS)}, **_TENS}
+
+
+def _words(text: str) -> list[str]:
+    """Words for comparison. A transcriber writes "9%" and "$4.2 billion" where a script says
+    "nine percent" and "4.2 billion dollars", so both are brought to one form first."""
+    t = _spoken_text(text).lower().replace("%", " percent ")
+    t = re.sub(r"[$]\s*(\d[\d.,]*)(\s*(?:hundred|thousand|million|billion|trillion))?", r"\1\2 dollars", t)
+    t = re.sub(r"(?<=\d),(?=\d{3})", "", t)  # 1,200 -> 1200
+    t = re.sub(r"(?<=\d)\.(?=\d)", "point", t)  # keep decimals as one word
+    out: list[str] = []
+    for w in re.sub(r"[^\w\s']", " ", t).split():
+        n = _NUMBER_WORDS.get(w)
+        if n is None:
+            out.append(w)
+        elif 0 < n < 10 and out and out[-1].isdigit() and int(out[-1]) in _TENS.values():
+            out[-1] = str(int(out[-1]) + n)  # "thirty five" -> 35
+        else:
+            out.append(str(n))
+    return out
+
+
+def _word_error_rate(expected: str, heard: str) -> float:
+    """Word-level edit distance divided by the number of expected words."""
+    a, b = _words(expected), _words(heard)
+    if not a:
+        return 0.0 if not b else 1.0
+    row = list(range(len(b) + 1))
+    for i, wa in enumerate(a, 1):
+        prev, row[0] = row[0], i
+        for j, wb in enumerate(b, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (wa != wb))
+    return round(row[-1] / len(a), 3)
+
+
+@mcp.tool
+async def transcribe(take_id: str) -> dict:
+    """Listen back to a spoken take: what was actually said, and how far it is from the script.
+
+    Returns the transcript (`heard`), the text that was asked for (`expected`) and `word_error_rate`
+    (0 = every word matched). Use it to catch misread names or numbers, then re-render that line.
+    Runs Whisper on the CPU and takes a few seconds. Not for music.
+    """
+    item, path = _load_take(take_id)
+    if item.get("mode") == "music":
+        raise ToolError("A music track has no words to transcribe.")
+    expected = item.get("text", "")
+    if item.get("mode") in ("script",) or (item.get("mode") == "mix" and "\n" in expected):
+        expected = " ".join(line.split(": ", 1)[-1] for line in expected.splitlines())
+    result = await _whisper(path)
+    heard = str(result.get("text", "")).strip()
+    return {
+        "id": item["id"], "heard": heard, "expected": _spoken_text(expected),
+        "word_error_rate": _word_error_rate(expected, heard), "language": result.get("language"),
+    }
+
+
+@mcp.tool
+async def export(take_id: str, format: str = "mp3", loudness_lufs: float | None = -16) -> dict:
+    """Export a take as an MP3 or WAV at a standard loudness, ready for a video or podcast editor.
+
+    format: "mp3" (192 kbps, default) or "wav".
+    loudness_lufs: integrated loudness target, -30 to -8, default -16 (podcast level); null leaves the level alone.
+    Needs ffmpeg.
+    """
+    item, path = _load_take(take_id)
+    format = (format or "").lower().lstrip(".")
+    if format not in ("mp3", "wav"):
+        raise ToolError('format must be "mp3" or "wav".')
+    rate = _wav_info(path.read_bytes()[:44])[0]
+    filters = []
+    if loudness_lufs is not None:
+        loudness_lufs = min(max(float(loudness_lufs), -30.0), -8.0)
+        filters = ["-af", f"loudnorm=I={loudness_lufs}:TP=-1.5:LRA=11"]
+    EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    out = EXPORTS_DIR / f"{item['id']}.{format}"
+    codec = ["-codec:a", "libmp3lame", "-b:a", "192k"] if format == "mp3" else ["-sample_fmt", "s16"]
+    await _ffmpeg("-i", str(path), *filters, "-ar", str(rate), *codec, str(out))
+    token = secrets.token_urlsafe(32)
+    links = _load_links()
+    links[token] = {"status": "done", "history_id": item["id"], "export": out.name, "expires": time.time() + LINK_TTL_S}
+    _save_links(links)
+    result = {
+        "id": item["id"], "format": format, "loudness_lufs": loudness_lufs, "size_bytes": out.stat().st_size,
+        "duration_s": item.get("duration"), "url": f"{PUBLIC_URL}/export/{token}/{out.name}",
+    }
+    if LOCAL_MODE:
+        result["file"] = str(out)
+    return result
+
+
+@mcp.tool
+async def clone_voice(
+    audio_path: str, name: str, i_have_the_right_to_use_this_voice: bool, transcript: str | None = None,
+    description: str = "", category: str = "Conversational", tags: list[str] | None = None,
+) -> dict:
+    """Create a library voice from a recording on this machine. Only available when the server runs in local mode.
+
+    audio_path: a file with 5-20 seconds of clean speech from one speaker (wav, mp3, m4a...). Longer files are cut to 20 s.
+    i_have_the_right_to_use_this_voice: must be true. Only clone your own voice or one you have permission to use;
+      ask the user to confirm this before calling.
+    transcript: the exact words spoken in the clip. Omitted = transcribed with Whisper.
+    Needs ffmpeg.
+    """
+    if not LOCAL_MODE:
+        raise ToolError("Voice cloning over MCP is only available in local mode. Use the Voice Cloning page of the web studio.")
+    if i_have_the_right_to_use_this_voice is not True:
+        raise ToolError("Confirm with the user that they have the right to clone this voice, then pass true.")
+    src = Path(audio_path).expanduser()
+    if not src.is_file():
+        raise ToolError(f"No file at {audio_path!r}.")
+    if src.stat().st_size > 100 * 1024 * 1024:
+        raise ToolError("The file is over 100 MB; cut out a short clip of clean speech first.")
+    with tempfile.TemporaryDirectory(prefix="sotto-clone-") as d:
+        ref = Path(d, "ref.wav")
+        # Same clean-up as the web app: trim silence at both ends, level it, 24 kHz mono, at most 20 s.
+        await _ffmpeg(
+            "-i", str(src), "-af",
+            "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.1,"
+            "areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.2,areverse,"
+            "loudnorm=I=-18:TP=-2:LRA=11",
+            "-t", "20", "-ac", "1", "-ar", "24000", "-sample_fmt", "s16", "-bitexact", str(ref),
+        )
+        transcript = (transcript or "").strip() or str((await _whisper(ref)).get("text", "")).strip()
+        if not transcript:
+            raise ToolError("No speech was recognised in the clip; pass the transcript yourself.")
+        return {**_new_voice(name, description, category, tags, ref.read_bytes(), source="clone", refText=transcript),
+                "transcript": transcript}
+
+
+def _models() -> list[dict]:
+    try:
+        engines = json.loads(ENGINES_FILE.read_text())
+    except (OSError, json.JSONDecodeError):
+        return []
+    chosen = _default_engine_id()
+    default = next((e.get("id") for e in engines if e.get("id") == chosen), engines[0].get("id") if engines else None)
+    return [{"id": e.get("id"), "label": e.get("label"), "detail": e.get("detail"), "default": e.get("id") == default} for e in engines]
+
+
+@mcp.tool
+def set_speech_model(model: str) -> dict:
+    """Choose the speech model used from now on, by id (engine_status lists them under `models`).
+
+    The web studio follows the same choice. This selects among models that are listed; it does not start one.
+    """
+    if os.environ.get("BREEZE_URL"):
+        raise ToolError("The speech engine is fixed by BREEZE_URL on this server, so it cannot be switched here.")
+    models = _models()
+    if model not in [m["id"] for m in models]:
+        raise ToolError(f"Unknown model {model!r}. Available: " + ", ".join(str(m["id"]) for m in models))
+    path = DATA_DIR / "settings.json"
+    try:
+        settings = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        settings = {}
+    settings["defaultEngine"] = model
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(settings, indent=2))
+    return {"model": model, "models": _models()}
 
 
 # ---------------------------------------------------------------- routes (the 256-bit token in the path is the credential)
@@ -800,6 +1357,18 @@ async def audio_wav(request: Request) -> Response:
     spec = (entry or {}).get("spec", {})
     name = f"sotto-{(spec.get('voiceName') or spec.get('mode') or 'audio').lower().replace(' ', '-')}-{spec.get('seed', '')}.wav"
     return FileResponse(path, media_type="audio/wav", filename=name, content_disposition_type="attachment", headers={**_NO_STORE, **CORS})
+
+
+@mcp.custom_route("/export/{token}/{file}", methods=["GET"])
+async def export_file(request: Request) -> Response:
+    """A file made by the export tool."""
+    entry = _get_link(request.path_params["token"])
+    name = (entry or {}).get("export", "")
+    path = EXPORTS_DIR / name
+    if not entry or not re.fullmatch(r"[A-Za-z0-9_-]{6,64}\.(mp3|wav)", name) or not path.is_file():
+        return JSONResponse({"error": "Link not found or expired."}, status_code=404, headers=CORS)
+    media = "audio/mpeg" if name.endswith(".mp3") else "audio/wav"
+    return FileResponse(path, media_type=media, filename=f"sotto-{name}", content_disposition_type="attachment", headers={**_NO_STORE, **CORS})
 
 
 @mcp.custom_route("/listen/{token}", methods=["GET"])

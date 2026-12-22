@@ -16,6 +16,7 @@ const MODES = [
   { key: "compare", label: "Model compare" },
   { key: "music", label: "Instrumental Music" },
   { key: "mix", label: "Mixes" },
+  { key: "script", label: "Scripts" },
 ] as const;
 
 export function HistoryView() {

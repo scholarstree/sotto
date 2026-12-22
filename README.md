@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/scholarstree/sotto/actions/workflows/test.yml/badge.svg)](https://github.com/scholarstree/sotto/actions/workflows/test.yml)
 
-A local voice studio and MCP server for [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2). Design a voice from a text description, clone one from a short sample, direct the delivery in plain language, add a generated backing track, and call the voice tools from an MCP client. It runs on a single consumer GPU and nothing leaves the machine.
+A local voice studio and MCP server for [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2). Design a voice from a text description, clone one from a short sample, direct the delivery in plain language, add a generated backing track, and let an MCP client such as Claude do all of it through tools, from a script to a finished MP3. It runs on a single consumer GPU and nothing leaves the machine.
 
 ![Sotto home page](docs/screenshots/home-light.png)
 
@@ -58,17 +58,45 @@ On an RTX 3090 with the `q8` voice engine also loaded, `medium` took about 20 s 
 
 ## MCP server
 
-`mcp/server.py` exposes the studio to MCP clients over Streamable HTTP.
+`mcp/server.py` exposes the studio to MCP clients over Streamable HTTP. The tools are built so that a model such as Claude can produce finished audio by itself, in several steps, and check its own work.
 
 | Tool | Description |
 |---|---|
+| **Create** | |
 | `speak` | Speak text in a library voice, with an optional direction and an optional backing track |
+| `design_voice` | Speak text in a new voice described in words |
 | `generate_music` | Generate an instrumental track from a description |
-| `design_voice` | Create a new voice from a description |
+| `render_script` | Render a script with several speakers into one file, with optional music. Lines from an earlier render can be reused, so one bad line can be redone alone |
+| `mix` | Put an existing spoken take over an existing music track, with level, intro, outro and ducking |
+| **Voices** | |
 | `list_voices` | Search the voice library by name, tag or category |
-| `engine_status` | Report whether the speech and music engines are up and how much GPU memory is in use |
+| `save_voice` | Save the voice of a take to the library, for reuse by name |
+| `clone_voice` | Create a library voice from a recording on the same machine (local mode only, and it requires a statement that the caller has the right to use the voice) |
+| **Review and deliver** | |
+| `transcribe` | Listen back to a take with Whisper: what was said, the text that was asked for, and the word error rate between them |
+| `export` | Convert a take to MP3 or WAV at a standard loudness (default -16 LUFS) |
+| `list_takes`, `get_take`, `delete_take` | Browse, inspect and delete saved takes. Library voices cannot be deleted over MCP |
+| **Engines** | |
+| `engine_status` | Report the speech and music engines, the listed speech models and GPU memory in use |
+| `set_speech_model` | Choose the default speech model from those in `engines.json` |
 
-`speak`, `design_voice` and `generate_music` return an inline audio player (an MCP Apps resource). Audio is generated when the listener presses Play and is streamed as raw PCM, so speech starts playing before the render finishes. Passing `music` to `speak` (a description such as "calm ambient music, soft electric piano, 80 BPM") generates a backing track and mixes the speech over it; that clip plays once the whole mix is ready. The music tools need the music engine and ffmpeg. Clients that do not show the player get a link to a standalone listening page instead.
+### Two ways to call the create tools
+
+`speak`, `design_voice` and `generate_music` take a `wait` argument.
+
+- **`wait=false` (default), for a person listening.** The tool returns at once with an inline audio player (an MCP Apps resource). Audio is generated when the listener presses Play and is streamed as raw PCM, so speech starts playing before the render finishes. Clients that do not show the player get a link to a standalone listening page.
+- **`wait=true`, for chaining.** The tool generates first and returns a take `id`, its length and links. In local mode it also returns the file path. The id is what `mix`, `save_voice`, `transcribe` and `export` take as input. `render_script` and `mix` always work this way.
+
+An example of what a client can do without help:
+
+1. `design_voice(wait=true)` to create a narrator, then `save_voice` to keep it.
+2. `render_script` with that voice and a second one, plus a music description.
+3. `transcribe` each line. If a figure or a name was misread, call `render_script` again with the good lines passed as `{"take": "<id>"}` and only the bad line as new text.
+4. `export` the result as an MP3.
+
+The transcript comparison treats "nine percent" and "9%", or "4.2 billion dollars" and "$4.2 billion", as the same words, since a transcriber writes figures its own way.
+
+Passing `music` to `speak` or `render_script` (a description such as "calm ambient music, soft electric piano, 80 BPM") generates a backing track and mixes the speech over it. The music tools need the music engine, and `mix`, `export` and `clone_voice` need ffmpeg. `transcribe` needs a Python with `faster-whisper`, set with `BB_WHISPER_PYTHON`.
 
 ### Local mode
 
@@ -87,7 +115,7 @@ Setting `GITHUB_CLIENT_ID` in `mcp/.env` switches to GitHub OAuth with an allow-
 
 ### Listen links
 
-Each `speak`, `design_voice` or `generate_music` call creates listen and audio links containing a random 256-bit token. **The token is the only credential**: the links work without sign-in until they expire (24 hours by default, `BB_MCP_LINK_TTL_HOURS`), and the first request to one starts the generation. Treat a link like the audio itself and share it only with people who should hear it. Generations are limited per user per hour (`BB_MCP_RATE_LIMIT_PER_HOUR`, default 60).
+Each tool call that makes or returns a take creates listen and audio links containing a random 256-bit token. **The token is the only credential**: the links work without sign-in until they expire (24 hours by default, `BB_MCP_LINK_TTL_HOURS`), and the first request to one starts the generation. Treat a link like the audio itself and share it only with people who should hear it. Generations are limited per user per hour (`BB_MCP_RATE_LIMIT_PER_HOUR`, default 60).
 
 ### Tests
 
@@ -97,7 +125,7 @@ cd mcp
 .venv/bin/python -m pytest
 ```
 
-The suite covers both modes, the allow-list, input limits, the rate limit, link expiry, the streaming routes against a fake engine, and music generation and the speech-over-music mix against a fake music engine. It needs no GPU; the mix test needs ffmpeg and is skipped without it.
+The suite covers both modes, the allow-list, input limits, the rate limit, link expiry, the streaming routes, and every tool (script rendering, mixing, saving and cloning voices, take management, the transcript comparison, export and model switching) against fake speech and music engines. It needs no GPU; the tests that mix, export or clone need ffmpeg and are skipped without it.
 
 The music engine has its own suite in `music/tests`, covering model choice by free GPU memory, load on first request, idle unload, input limits and the HTTP routes against a fake model:
 

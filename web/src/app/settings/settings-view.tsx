@@ -50,7 +50,7 @@ function McpSection({ mcp }: { mcp?: McpStatus }) {
   return (
     <Section
       title="MCP server"
-      description="Lets Claude and other MCP clients speak text, design voices and generate music with this studio."
+      description="Lets Claude and other MCP clients use this studio through tools: design and save voices, render scripts with music, check the result and export it."
     >
       <div className="flex items-center gap-3 rounded-xl border p-3.5">
         <span className="min-w-0 flex-1">

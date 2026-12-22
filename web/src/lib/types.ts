@@ -38,7 +38,7 @@ export interface Voice {
   createdAt: string;
 }
 
-export type GenerationMode = "tts" | "design" | "clone-preview" | "compare" | "music" | "mix";
+export type GenerationMode = "tts" | "design" | "clone-preview" | "compare" | "music" | "mix" | "script" | "script-line";
 
 export interface HistoryItem {
   id: string;
