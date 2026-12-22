@@ -1,21 +1,39 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AudioLines, Fingerprint, GitCompareArrows, History, House, Library, Moon, Music, Sparkles, Sun, Wand2 } from "lucide-react";
+import { AudioLines, Fingerprint, History, House, Library, Moon, Music, Settings, Sparkles, Sun, Wand2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useEngineStatus } from "@/hooks/use-engine-status";
 import { SottoLogo } from "@/components/sotto-logo";
 
-const NAV = [
-  { href: "/", label: "Home", icon: House },
-  { href: "/tts", label: "Text to Speech", icon: AudioLines },
-  { href: "/design", label: "Voice Design", icon: Wand2 },
-  { href: "/clone", label: "Voice Cloning", icon: Fingerprint },
-  { href: "/library", label: "Voice Library", icon: Library },
-  { href: "/music", label: "Music", icon: Music },
-  { href: "/compare", label: "Engine Compare", icon: GitCompareArrows },
-  { href: "/history", label: "History", icon: History },
+const GROUPS = [
+  { title: null, items: [{ href: "/", label: "Home", icon: House }] },
+  {
+    title: "Create",
+    items: [
+      { href: "/tts", label: "Text to Speech", icon: AudioLines },
+      { href: "/music", label: "Instrumental Music", icon: Music },
+    ],
+  },
+  {
+    title: "Voices",
+    items: [
+      { href: "/design", label: "Design", icon: Wand2 },
+      { href: "/clone", label: "Clone", icon: Fingerprint },
+      { href: "/library", label: "Library", icon: Library },
+    ],
+  },
+  {
+    title: "Studio",
+    items: [
+      { href: "/history", label: "History", icon: History },
+      { href: "/settings", label: "Settings", icon: Settings },
+    ],
+  },
 ];
+// The phone bar has no headings, so the voice pages keep their full names there.
+const MOBILE_LABELS: Record<string, string> = { "/design": "Voice Design", "/clone": "Voice Cloning", "/library": "Voice Library" };
+const NAV = GROUPS.flatMap((g) => g.items).map((i) => ({ ...i, label: MOBILE_LABELS[i.href] ?? i.label }));
 
 function ThemeToggle() {
   const toggle = () => {
@@ -91,28 +109,33 @@ export function AppSidebar() {
       </div>
       <div className="mt-1 px-2 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Voice Studio</div>
 
-      <nav className="mt-6 flex flex-col gap-0.5">
-        {NAV.map(({ href, label, icon: Icon }) => {
-          const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
-          return (
-            <Link
-              key={href}
-              href={href}
-              className={cn(
-                "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition",
-                active
-                  ? "bg-sidebar-accent font-medium text-foreground"
-                  : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
-              )}
-            >
-              <Icon className={cn("size-4", active && "text-brand")} />
-              {label}
-            </Link>
-          );
-        })}
+      <nav className="mt-6 flex flex-col gap-4 overflow-y-auto">
+        {GROUPS.map((group) => (
+          <div key={group.title ?? "home"} className="flex flex-col gap-0.5">
+            {group.title && <div className="px-2.5 pb-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground/70">{group.title}</div>}
+            {group.items.map(({ href, label, icon: Icon }) => {
+              const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition",
+                    active
+                      ? "bg-sidebar-accent font-medium text-foreground"
+                      : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground",
+                  )}
+                >
+                  <Icon className={cn("size-4", active && "text-brand")} />
+                  {label}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
       </nav>
 
-      <div className="mt-auto space-y-3">
+      <div className="mt-auto space-y-3 pt-4">
         <div className="flex items-start gap-2 rounded-xl bg-brand-soft/60 p-3 text-xs text-foreground">
           <Sparkles className="mt-0.5 size-3.5 shrink-0 text-brand" />
           <span>Add vocal events inline: <code className="font-mono">(laugh)</code> <code className="font-mono">(sigh)</code></span>

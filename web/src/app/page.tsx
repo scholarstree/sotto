@@ -4,10 +4,10 @@ import { SottoLogo } from "@/components/sotto-logo";
 
 const FEATURES = [
   { href: "/tts", icon: AudioLines, title: "Text to Speech", body: "Script to lifelike speech with voice direction and inline vocal events.", tone: "from-[#0b5ad2] to-[#7fb0f5]" },
+  { href: "/music", icon: Music, title: "Instrumental Music", body: "Generate an instrumental track and mix it under a spoken take.", tone: "from-[#a0456e] to-[#f0b3c8]" },
   { href: "/design", icon: Wand2, title: "Voice Design", body: "Describe a voice in words — age, tone, accent — and hear it instantly.", tone: "from-[#6b4fd8] to-[#c6b6ff]" },
   { href: "/clone", icon: Fingerprint, title: "Voice Cloning", body: "Turn a short, authorised sample into a reusable voice.", tone: "from-[#e2725b] to-[#f4c095]" },
   { href: "/library", icon: Library, title: "Voice Library", body: "Your designed and cloned voices, organised by category.", tone: "from-[#2f6f5e] to-[#9fd3b8]" },
-  { href: "/music", icon: Music, title: "Music", body: "Generate an instrumental track and mix it under a spoken take.", tone: "from-[#a0456e] to-[#f0b3c8]" },
   { href: "/history", icon: History, title: "History", body: "Every take you've generated, ready to replay or download.", tone: "from-[#1a1715] to-[#7d756c]" },
 ];
 

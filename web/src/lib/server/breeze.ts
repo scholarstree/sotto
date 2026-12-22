@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { pcm16ToWav } from "./audio";
+import { getSettings } from "./store";
 import type { EngineInfo, EngineStatus } from "@/lib/types";
 
 export const BREEZE_URL = process.env.BREEZE_URL ?? "http://127.0.0.1:7860";
@@ -12,11 +13,18 @@ export type EngineDef = Omit<EngineInfo, "status"> & { mode?: string };
 
 const ENGINES_FILE = process.env.BB_ENGINES_FILE ?? path.resolve(process.cwd(), "../engines.json");
 
-/** Engines from ../engines.json (re-read each call so edits apply live); the first is the default. */
+/**
+ * Engines from ../engines.json (re-read each call so edits apply live). The first one returned is
+ * the default: the engine picked in Settings if there is one, otherwise the first in the file.
+ */
 export async function listEngines(): Promise<EngineDef[]> {
   try {
-    const list = JSON.parse(await fs.readFile(ENGINES_FILE, "utf8")) as EngineDef[];
-    if (Array.isArray(list) && list.length) return list;
+    const list = JSON.parse(await fs.readFile(/* turbopackIgnore: true */ ENGINES_FILE, "utf8")) as EngineDef[];
+    if (Array.isArray(list) && list.length) {
+      const { defaultEngine } = await getSettings();
+      const chosen = list.find((e) => e.id === defaultEngine);
+      return chosen ? [chosen, ...list.filter((e) => e !== chosen)] : list;
+    }
   } catch {}
   return [{ id: "default", label: "Breeze TTS 2", url: BREEZE_URL }];
 }

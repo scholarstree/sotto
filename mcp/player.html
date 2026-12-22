@@ -91,7 +91,7 @@
   function applyConfig(c) {
     if (!c || !c.stream_url) return;
     cfg = c;
-    $("title").textContent = c.voice ? c.voice : (c.mode === "design" ? "Designed voice" : "Sotto");
+    $("title").textContent = c.mode === "music" ? "Music track" : c.voice ? c.voice : (c.mode === "design" ? "Designed voice" : "Sotto");
     if (c.text) { $("text").textContent = c.text; $("text").classList.remove("hidden"); }
     $("play").disabled = false;
     setStatus("Ready — press play to generate");

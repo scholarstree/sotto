@@ -152,7 +152,9 @@ will use, whether it is `loaded`, and a `problem` message when no model can be l
 
 | Method & path | What it does |
 |---|---|
-| `GET /api/status` | Engine list with health (`ok`/`loading`/`offline`) and GPU memory. |
+| `GET /api/status` | Engine list with health (`ok`/`loading`/`offline`) and GPU memory. The default engine is listed first. |
+| `GET /api/settings` | `{"defaultEngine"}`: the speech engine used when a request names none. |
+| `PUT /api/settings` | `{"defaultEngine": "<id from engines.json>"}` sets it. The MCP server follows the same choice. |
 | `POST /api/transcribe` | Multipart `audio` → `{"text", "language"}` (Whisper medium.en on CPU). |
 
 Errors come back as `{"error": "message"}` with a 4xx/5xx status. Generations are queued per

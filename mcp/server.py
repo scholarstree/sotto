@@ -4,9 +4,10 @@ Two modes, chosen by the config:
   local   no GITHUB_CLIENT_ID set: no sign-in, loopback only. For MCP clients on the same machine.
   remote  GitHub OAuth with an allow-list of logins, behind a public HTTPS URL (e.g. for claude.ai connectors).
 
-speak/design_voice return at once with an MCP Apps player (ui://sotto/player.html);
-the audio is generated and streamed when the user presses play, via short-lived,
-unguessable links served by this process, then saved into ../data/history.
+speak/design_voice/generate_music return at once with an MCP Apps player
+(ui://sotto/player.html); the audio is generated and streamed when the user presses
+play, via short-lived, unguessable links served by this process, then saved into
+../data/history. Music comes from the optional music engine (../music/server.py).
 
 Config comes from mcp/.env (see .env.example); every setting can also be a real environment variable.
 """
@@ -15,12 +16,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import re
 import secrets
 import struct
 import subprocess
+import tempfile
 import time
+from array import array
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -60,16 +64,26 @@ ENGINES_FILE = HERE.parent / "engines.json"
 OFFICIAL_MODES = {"fast", "lite", "eager"}
 
 
+def _default_engine_id() -> str | None:
+    """The speech model picked on the web app's Settings page (data/settings.json), if any."""
+    try:
+        return json.loads((DATA_DIR / "settings.json").read_text()).get("defaultEngine")
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return None
+
+
 def _engine() -> dict:
-    """The default engine: BREEZE_URL if set, else the first entry of ../engines.json (shared with the web app,
-    re-read on every call so switching engines needs no restart), else the official port."""
+    """The default engine: BREEZE_URL if set, else the model picked in the web app's Settings, else the first
+    entry of ../engines.json (shared with the web app, re-read on every call so switching needs no restart),
+    else the official port."""
     if os.environ.get("BREEZE_URL"):
         return {"url": os.environ["BREEZE_URL"].rstrip("/"), "mode": os.environ.get("BREEZE_MODE", "")}
     try:
         engines = json.loads(ENGINES_FILE.read_text())
         if engines:
-            return {"url": engines[0]["url"].rstrip("/"), "mode": engines[0].get("mode", "")}
-    except (OSError, json.JSONDecodeError, KeyError, TypeError):
+            chosen = next((e for e in engines if e.get("id") == _default_engine_id()), engines[0])
+            return {"url": chosen["url"].rstrip("/"), "mode": chosen.get("mode", "")}
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError):
         pass
     return {"url": "http://127.0.0.1:7860", "mode": ""}
 
@@ -102,6 +116,14 @@ ALLOWED_REDIRECT_URIS = _csv("BB_MCP_ALLOWED_REDIRECT_URIS") or [
     "https://claude.com/api/mcp/auth_callback",
 ]
 MAX_CHARS = 2000
+MUSIC_URL = os.environ.get("BB_MUSIC_URL", "http://127.0.0.1:7880").rstrip("/")
+MAX_MUSIC_PROMPT_CHARS = 1000
+MUSIC_MIN_S, MUSIC_MAX_S = 5, 380
+# A backing track is generated at most this long and repeated under longer speech
+# (120 s is the limit of the CPU model).
+BACKING_MAX_S = 120
+# Defaults for speech over music, the same as the web app (web/src/lib/server/music.ts).
+MIX_LEVEL_DB, MIX_INTRO_S, MIX_OUTRO_S, DUCK_LIFT_DB, RAMP_S = -18.0, 3.0, 4.0, 9.0, 0.8
 LINK_TTL_S = int(os.environ.get("BB_MCP_LINK_TTL_HOURS", "24")) * 3600
 RATE_LIMIT_PER_HOUR = int(os.environ.get("BB_MCP_RATE_LIMIT_PER_HOUR", "60"))
 ENGINE_BUSY_TIMEOUT_S = 600
@@ -154,8 +176,10 @@ mcp = FastMCP(
     instructions=(
         "Local Breeze TTS 2 text-to-speech (English and Chinese only). "
         "Call list_voices to find a voice, then speak; design_voice creates speech in a voice described in words. "
-        "Both return immediately with an audio player shown to the user; audio is generated and streamed when "
-        "the user presses play. If the client shows no player, give the user the listen_url."
+        "generate_music makes an instrumental track from a description, and speak takes an optional `music` "
+        "description to put a backing track under the speech. "
+        "All of these return immediately with an audio player shown to the user; audio is generated and streamed "
+        "when the user presses play. If the client shows no player, give the user the listen_url."
     ),
     auth=auth,
 )
@@ -183,11 +207,116 @@ def _new_id() -> str:
     return secrets.token_urlsafe(9)[:12]
 
 
-def _pcm16_to_wav(pcm: bytes, sample_rate: int) -> bytes:
+def _pcm16_to_wav(pcm: bytes, sample_rate: int, channels: int = 1) -> bytes:
+    block = channels * 2
     header = b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVE"
-    header += b"fmt " + struct.pack("<IHHIIHH", 16, 1, 1, sample_rate, sample_rate * 2, 2, 16)
+    header += b"fmt " + struct.pack("<IHHIIHH", 16, 1, channels, sample_rate, sample_rate * block, block, 16)
     header += b"data" + struct.pack("<I", len(pcm))
     return header + pcm
+
+
+def _wav_info(wav: bytes) -> tuple[int, int, bytes]:
+    """(sample rate, channels, PCM) of a 16-bit WAV with the plain 44-byte header written here."""
+    channels, rate = struct.unpack("<HI", wav[22:28])
+    return rate, channels, wav[44:]
+
+
+def _to_mono(pcm: bytes, channels: int) -> bytes:
+    """Average the channels. The player streams mono; saved files keep their channels."""
+    if channels == 1:
+        return pcm
+    samples = array("h")
+    samples.frombytes(pcm[: len(pcm) - len(pcm) % (2 * channels)])
+    return array("h", [(a + b) >> 1 for a, b in zip(samples[0::channels], samples[1::channels])]).tobytes()
+
+
+def _active_level_db(wav: bytes) -> float:
+    """Level of the parts of a WAV that are not silence, in dBFS."""
+    rate, channels, pcm = _wav_info(wav)
+    samples = array("h")
+    samples.frombytes(pcm[: len(pcm) - len(pcm) % 2])
+    block = max(1, round(rate * 0.05)) * channels
+    total, count = 0.0, 0
+    for start in range(0, len(samples) - block + 1, block):
+        mean = sum(v * v for v in samples[start : start + block]) / block / 32768**2
+        if mean > 1e-5:  # skip blocks below -50 dBFS so pauses do not pull the figure down
+            total, count = total + mean, count + 1
+    return 10 * math.log10(total / count) if count else -90.0
+
+
+def _mix_args(speech: str, music: str, out: str, speech_s: float, music_gain_db: float) -> list[str]:
+    """ffmpeg arguments to lay speech over music: the music plays louder before and after the voice,
+    drops under it, and repeats if it is shorter than the speech."""
+    total = MIX_INTRO_S + speech_s + MIX_OUTRO_S
+    under, lifted = 10 ** (music_gain_db / 20), 10 ** ((music_gain_db + DUCK_LIFT_DB) / 20)
+    down, up = max(MIX_INTRO_S - RAMP_S, 0), MIX_INTRO_S + speech_s
+    envelope = (
+        f"if(lt(t,{down:.4f}),{lifted:.4f},"
+        f"if(lt(t,{down + RAMP_S:.4f}),{lifted:.4f}+({under:.4f}-{lifted:.4f})*(t-{down:.4f})/{RAMP_S:.4f},"
+        f"if(lt(t,{up:.4f}),{under:.4f},"
+        f"if(lt(t,{up + RAMP_S:.4f}),{under:.4f}+({lifted:.4f}-{under:.4f})*(t-{up:.4f})/{RAMP_S:.4f},{lifted:.4f}))))"
+    ).replace(",", "\\,")
+    fade = min(max(MIX_OUTRO_S, 0.3), 3)
+    graph = ";".join([
+        f"[0:a]aresample=44100,pan=stereo|c0=c0|c1=c0,adelay={round(MIX_INTRO_S * 1000)}:all=1,apad=whole_dur={total:.4f}[voice]",
+        f"[1:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,volume='{envelope}':eval=frame,"
+        f"afade=t=in:d=0.5,afade=t=out:st={total - fade:.4f}:d={fade:.4f}[bed]",
+        "[voice][bed]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.97[out]",
+    ])
+    return [
+        "-hide_banner", "-loglevel", "error", "-y", "-i", speech, "-stream_loop", "-1", "-i", music,
+        "-filter_complex", graph, "-map", "[out]", "-t", f"{total:.4f}",
+        "-ar", "44100", "-ac", "2", "-sample_fmt", "s16", "-bitexact", out,
+    ]
+
+
+async def _mix(speech_wav: bytes, music_wav: bytes) -> bytes:
+    """Mix speech over music with ffmpeg; the music is set MIX_LEVEL_DB relative to the measured voice."""
+    speech_db, music_db = await asyncio.gather(
+        asyncio.to_thread(_active_level_db, speech_wav), asyncio.to_thread(_active_level_db, music_wav)
+    )
+    rate, channels, pcm = _wav_info(speech_wav)
+    with tempfile.TemporaryDirectory(prefix="sotto-mix-") as d:
+        speech, music, out = Path(d, "speech.wav"), Path(d, "music.wav"), Path(d, "mix.wav")
+        speech.write_bytes(speech_wav)
+        music.write_bytes(music_wav)
+        args = _mix_args(str(speech), str(music), str(out), len(pcm) / 2 / channels / rate, speech_db + MIX_LEVEL_DB - music_db)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "ffmpeg", *args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE
+            )
+        except FileNotFoundError:
+            raise ToolError("ffmpeg is needed to mix speech with music and was not found.")
+        _, err = await proc.communicate()
+        if proc.returncode != 0:
+            raise ToolError(f"Mixing failed: {err.decode(errors='replace')[-300:]}")
+        return out.read_bytes()
+
+
+_MUSIC_TAGS = re.compile(r"^\s*(TrackType|VocalType|Genre|Instruments|Format)\s*:", re.I)
+
+
+async def _music_generate(prompt: str, duration: float, seed: int) -> tuple[bytes, str]:
+    """Ask the music engine for a track. Returns (WAV, engine label)."""
+    # Stable Audio 3 takes optional "Key: Value" tags first; ask for an instrumental unless the prompt sets its own.
+    body = {
+        "prompt": prompt if _MUSIC_TAGS.match(prompt) else f"TrackType: Music, VocalType: Instrumental, {prompt}",
+        "duration": duration,
+        "seed": seed,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(900, connect=5)) as client:
+            r = await client.post(f"{MUSIC_URL}/v1/music/generate", json=body)
+    except httpx.ConnectError:
+        raise ToolError("The music engine is offline (start it with ./start-music.sh).")
+    if r.status_code != 200:
+        try:
+            detail = r.json().get("detail", r.text)
+        except (json.JSONDecodeError, AttributeError):
+            detail = r.text
+        raise ToolError(f"Music engine error {r.status_code}: {str(detail)[:300]}")
+    device = "CPU" if r.headers.get("x-device") == "cpu" else "GPU"
+    return r.content, f"Stable Audio 3 {r.headers.get('x-model', 'medium')} · {device}"
 
 
 def _load_voices() -> list[dict]:
@@ -339,38 +468,84 @@ async def _engine_stream(job: Job):
                     raise ToolError("The Breeze TTS engine is offline (start it with ./start-engine.sh).")
 
 
+def _save_history(item: dict, wav: bytes) -> str:
+    item = {"id": _new_id(), **{k: v for k, v in item.items() if v is not None}}
+    item["createdAt"] = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+    (HISTORY_DIR / f"{item['id']}.wav").write_bytes(wav)
+    (HISTORY_DIR / f"{item['id']}.json").write_text(json.dumps(item, indent=2))
+    return item["id"]
+
+
+async def _push_wav(job: Job, wav: bytes) -> None:
+    """Send a finished WAV to the player as mono PCM."""
+    rate, channels, pcm = _wav_info(wav)
+    job.sample_rate = rate
+    mono = await asyncio.to_thread(_to_mono, pcm, channels)
+    for i in range(0, len(mono), 1 << 16):
+        await job.push(mono[i : i + (1 << 16)])
+
+
+def _wav_seconds(wav: bytes) -> float:
+    rate, channels, pcm = _wav_info(wav)
+    return round(len(pcm) / 2 / channels / rate, 2)
+
+
 async def _run_job(job: Job) -> None:
     t0 = time.perf_counter()
-    ttfa = 0.0
+    spec = job.spec
+    elapsed = lambda: round((time.perf_counter() - t0) * 1000)  # noqa: E731
     try:
-        async for chunk in _engine_stream(job):
-            if not ttfa:
-                ttfa = time.perf_counter() - t0
-            await job.push(chunk)
-        pcm = b"".join(job.chunks)
-        pcm = pcm[: len(pcm) - len(pcm) % 2]
-        if not pcm:
-            raise ToolError("The engine returned no audio.")
-        spec = job.spec
-        item = {
-            "id": _new_id(),
-            "mode": spec["mode"],
-            "text": spec["text"],
-            "instruction": spec.get("instruction"),
-            "voiceId": spec.get("voiceId"),
-            "voiceName": spec.get("voiceName"),
-            "cfgScale": spec["cfgScale"],
-            "seed": spec["seed"],
-            "duration": round(len(pcm) / 2 / job.sample_rate, 2),
-            "elapsedMs": round((time.perf_counter() - t0) * 1000),
-            "ttfaMs": round(ttfa * 1000),
-            "createdAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
-        }
-        item = {k: v for k, v in item.items() if v is not None}
-        HISTORY_DIR.mkdir(parents=True, exist_ok=True)
-        (HISTORY_DIR / f"{item['id']}.wav").write_bytes(_pcm16_to_wav(pcm, job.sample_rate))
-        (HISTORY_DIR / f"{item['id']}.json").write_text(json.dumps(item, indent=2))
-        _update_link(job.token, status="done", history_id=item["id"])
+        if spec["mode"] == "music":
+            wav, label = await _music_generate(spec["text"], spec["duration"], spec["seed"])
+            history_id = _save_history({
+                "mode": "music", "text": spec["text"], "cfgScale": 0, "seed": spec["seed"],
+                "duration": _wav_seconds(wav), "elapsedMs": elapsed(), "ttfaMs": 0, "engineLabel": label,
+            }, wav)
+            await _push_wav(job, wav)
+        else:
+            # With a backing track the speech is mixed before anything is played, so it is not streamed live.
+            music, ttfa, held = spec.get("music"), 0.0, []
+            async for chunk in _engine_stream(job):
+                if not ttfa:
+                    ttfa = time.perf_counter() - t0
+                if music:
+                    held.append(chunk)
+                else:
+                    await job.push(chunk)
+            pcm = b"".join(held if music else job.chunks)
+            pcm = pcm[: len(pcm) - len(pcm) % 2]
+            if not pcm:
+                raise ToolError("The engine returned no audio.")
+            speech_wav = _pcm16_to_wav(pcm, job.sample_rate)
+            history_id = _save_history({
+                "mode": spec["mode"], "text": spec["text"], "instruction": spec.get("instruction"),
+                "voiceId": spec.get("voiceId"), "voiceName": spec.get("voiceName"),
+                "cfgScale": spec["cfgScale"], "seed": spec["seed"],
+                "duration": _wav_seconds(speech_wav), "elapsedMs": elapsed(), "ttfaMs": round(ttfa * 1000),
+            }, speech_wav)
+            if music:
+                t1 = time.perf_counter()
+                length = math.ceil(min(max(MIX_INTRO_S + _wav_seconds(speech_wav) + MIX_OUTRO_S, 10), BACKING_MAX_S))
+                music_wav, label = await _music_generate(music, length, spec["seed"])
+                music_id = _save_history({
+                    "mode": "music", "text": music, "cfgScale": 0, "seed": spec["seed"],
+                    "duration": _wav_seconds(music_wav), "elapsedMs": round((time.perf_counter() - t1) * 1000),
+                    "ttfaMs": 0, "engineLabel": label,
+                }, music_wav)
+                t2 = time.perf_counter()
+                mixed = await _mix(speech_wav, music_wav)
+                history_id = _save_history({
+                    "mode": "mix", "text": spec["text"], "voiceId": spec.get("voiceId"), "voiceName": spec.get("voiceName"),
+                    "cfgScale": 0, "seed": spec["seed"], "duration": _wav_seconds(mixed),
+                    "elapsedMs": round((time.perf_counter() - t2) * 1000), "ttfaMs": 0, "engineLabel": "Voice + music",
+                    "mix": {
+                        "speechId": history_id, "musicId": music_id, "musicPrompt": music, "levelDb": MIX_LEVEL_DB,
+                        "duck": True, "intro": MIX_INTRO_S, "outro": MIX_OUTRO_S,
+                    },
+                }, mixed)
+                await _push_wav(job, mixed)
+        _update_link(job.token, status="done", history_id=history_id)
         await job.finish()
     except ToolError as e:
         await job.finish(str(e))
@@ -401,6 +576,7 @@ def _prepare(
     seed: int | None,
     voice: dict | None,
     temperature: float | None = None,
+    music: str | None = None,
 ) -> dict:
     """Validate and register a generation; it runs when the player (or a link) first asks for audio."""
     text = (text or "").strip()
@@ -415,26 +591,49 @@ def _prepare(
         seed = voice["seed"]
     seed = int(seed) if seed is not None else secrets.randbelow(2**31)
     temperature = min(max(float(DEFAULT_TEMPERATURE if temperature is None else temperature), 0.0), 2.0)
+    music = (music or "").strip() or None
+    if music and len(music) > MAX_MUSIC_PROMPT_CHARS:
+        raise ToolError(f"The music description is limited to {MAX_MUSIC_PROMPT_CHARS} characters.")
     _check_rate_limit()
 
     spec = {"mode": mode, "text": text, "instruction": instruction, "cfgScale": cfg_scale, "seed": seed, "temperature": temperature}
     if voice:
         spec.update(voiceId=voice["id"], voiceName=voice.get("name"), refText=voice.get("refText", ""))
+    if music:
+        spec["music"] = music
+    out = _register(spec)
+    return {**out, "music": music} if music else out
+
+
+def _register(spec: dict) -> dict:
+    """Store a generation under a new link token and describe it for the player."""
     token = secrets.token_urlsafe(32)
     links = _load_links()
     links[token] = {"spec": spec, "status": "pending", "expires": time.time() + LINK_TTL_S}
     _save_links(links)
-
     return {
         **_urls(token),
         "voice": spec.get("voiceName"),
-        "mode": mode,
-        "text": text,
-        "seed": seed,
-        "filename": f"sotto-{(spec.get('voiceName') or mode).lower().replace(' ', '-')}-{seed}.wav",
+        "mode": spec["mode"],
+        "text": spec["text"],
+        "seed": spec["seed"],
+        "filename": f"sotto-{(spec.get('voiceName') or spec['mode']).lower().replace(' ', '-')}-{spec['seed']}.wav",
         "note": "An audio player is shown to the user; audio generates and streams when they press play. "
         f"Links expire in {LINK_TTL_S // 3600}h.",
     }
+
+
+def _prepare_music(prompt: str, duration: float, seed: int | None) -> dict:
+    """Validate and register a music generation."""
+    prompt = (prompt or "").strip()
+    if not prompt:
+        raise ToolError("A description of the music is required.")
+    if len(prompt) > MAX_MUSIC_PROMPT_CHARS:
+        raise ToolError(f"The music description is limited to {MAX_MUSIC_PROMPT_CHARS} characters.")
+    duration = round(min(max(float(duration), MUSIC_MIN_S), MUSIC_MAX_S))
+    seed = int(seed) if seed is not None else secrets.randbelow(2**31)
+    _check_rate_limit()
+    return {**_register({"mode": "music", "text": prompt, "duration": duration, "seed": seed}), "duration": duration}
 
 
 # ---------------------------------------------------------------- tools
@@ -443,7 +642,7 @@ def _prepare(
 @mcp.resource(
     PLAYER_URI,
     name="Sotto player",
-    description="Inline streaming audio player for speak / design_voice results.",
+    description="Inline streaming audio player for speak / design_voice / generate_music results.",
     app=AppConfig(csp=ResourceCSP(connect_domains=[PUBLIC_URL], resource_domains=[PUBLIC_URL]), prefers_border=True),
 )
 def player() -> str:
@@ -472,6 +671,7 @@ def speak(
     cfg_scale: float = DEFAULT_CFG,
     seed: int | None = None,
     temperature: float = DEFAULT_TEMPERATURE,
+    music: str | None = None,
 ) -> dict:
     """Speak text (English or Chinese, up to 2000 characters) with an inline streaming audio player.
 
@@ -481,9 +681,25 @@ def speak(
     cfg_scale: 0.5-8, default 2; how strongly direction and inline vocal events like (laugh) are followed.
     seed: set for reproducible output; omitted = the voice's pinned seed if it has one, else random.
     temperature: 0-2, default 0 for steady, consistent delivery; the model's own default is 0.9.
+    music: describe an instrumental backing track to put under the speech, e.g. "calm ambient music, soft
+      electric piano and warm pads, 80 BPM". It plays for a few seconds before and after the voice and is
+      lowered while the voice speaks. Needs the music engine; with it the audio starts after the whole
+      clip is ready instead of streaming as it generates.
     """
     v = _find_voice(voice) if voice else (_find_voice(DEFAULT_VOICE) if DEFAULT_VOICE else None)
-    return _prepare("tts", text, DEFAULT_DIRECTION if direction is None else direction, cfg_scale, seed, v, temperature)
+    return _prepare("tts", text, DEFAULT_DIRECTION if direction is None else direction, cfg_scale, seed, v, temperature, music)
+
+
+@mcp.tool(app=AppConfig(resource_uri=PLAYER_URI))
+def generate_music(prompt: str, duration: float = 30, seed: int | None = None) -> dict:
+    """Generate an instrumental music track from a description, with an inline audio player.
+
+    prompt: genre, instruments, mood and tempo, e.g. "jazz trio, brushed drums, upright bass and mellow
+      Rhodes piano, smoky and relaxed, 72 BPM". Describe what should be there; the model does not sing words.
+    duration: seconds, 5-380, default 30. When the music engine has fallen back to its CPU model the limit is 120.
+    seed: set for reproducible output; omitted = random.
+    """
+    return _prepare_music(prompt, duration, seed)
 
 
 @mcp.tool(app=AppConfig(resource_uri=PLAYER_URI))
@@ -516,15 +732,23 @@ def _gpu() -> dict | None:
 
 @mcp.tool
 async def engine_status() -> dict:
-    """Check whether the Breeze TTS engine is up, and how much GPU memory is in use."""
+    """Check whether the Breeze TTS engine and the music engine are up, and how much GPU memory is in use."""
     engine = _engine()
     out: dict = {"engine": {"url": engine["url"], "mode": engine["mode"] or None}, "gpu": await asyncio.to_thread(_gpu)}
-    try:
-        async with httpx.AsyncClient(timeout=3) as client:
+    async with httpx.AsyncClient(timeout=3) as client:
+        try:
+            m = (await client.get(f"{MUSIC_URL}/health")).json()
+            out["music"] = {
+                "status": "ok", "loaded": m.get("loaded"), "model": m.get("model"), "device": m.get("device"),
+                "problem": m.get("problem"), "max_duration": m.get("max_duration"),
+            }
+        except (httpx.HTTPError, ValueError):
+            out["music"] = {"status": "offline"}
+        try:
             r = await client.get(f"{engine['url']}/health")
-        return {"status": "ok" if r.is_success else "loading", "detail": r.json() if r.is_success else None, **out}
-    except httpx.HTTPError:
-        return {"status": "offline", **out}
+            return {"status": "ok" if r.is_success else "loading", "detail": r.json() if r.is_success else None, **out}
+        except httpx.HTTPError:
+            return {"status": "offline", **out}
 
 
 # ---------------------------------------------------------------- routes (the 256-bit token in the path is the credential)
@@ -548,9 +772,9 @@ async def audio_stream(request: Request) -> Response:
         path = _history_wav(entry)
         if not path:
             return JSONResponse({"error": "Audio no longer available."}, status_code=404, headers=CORS)
-        wav = path.read_bytes()
-        rate = struct.unpack("<I", wav[24:28])[0]
-        return Response(wav[44:], media_type="application/octet-stream", headers={**_NO_STORE, **CORS, "X-Sample-Rate": str(rate)})
+        rate, channels, pcm = _wav_info(path.read_bytes())
+        pcm = await asyncio.to_thread(_to_mono, pcm, channels)
+        return Response(pcm, media_type="application/octet-stream", headers={**_NO_STORE, **CORS, "X-Sample-Rate": str(rate)})
     await job.started.wait()
     if job.error and not job.chunks:
         return JSONResponse({"error": job.error}, status_code=503, headers=CORS)

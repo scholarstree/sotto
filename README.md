@@ -26,11 +26,15 @@ Designed and cloned voices with categories, tags, search and bookmarks. A voice 
 
 ![Voice Library](docs/screenshots/library-dark.png)
 
-### Engine Compare
+### Settings and model comparison
 
-Render the same line, voice and seed on every running engine and listen side by side. Each column shows time to first audio, render time and real-time factor. Blind mode hides the engine names until you pick a favourite.
+Settings is where you pick the speech model the studio and the MCP server use by default, from the engines listed in `engines.json`. It also shows which Stable Audio model the music engine will use.
 
-![Engine Compare](docs/screenshots/compare-dark.png)
+![Settings](docs/screenshots/settings-dark.png)
+
+With more than one speech model running, Settings links to a comparison page: it renders the same line, voice and seed on every running model, to listen side by side. Each column shows time to first audio, render time and real-time factor. Blind mode hides the model names until you pick a favourite.
+
+![Compare speech models](docs/screenshots/benchmark-dark.png)
 
 ### Voice Cloning
 
@@ -38,11 +42,11 @@ Upload or record a short sample. It is normalised with ffmpeg and transcribed wi
 
 ![Voice Cloning](docs/screenshots/clone-light.png)
 
-### Music
+### Instrumental Music
 
 Describe an instrumental track and generate it with [Stable Audio 3](https://github.com/Stability-AI/stable-audio-3), then mix it under a spoken take as a backing track. The mix sets the music a chosen number of decibels below the measured level of the voice, plays it louder before and after the voice, and repeats the track if the take is longer.
 
-![Music](docs/screenshots/music-dark.png)
+![Instrumental Music](docs/screenshots/music-dark.png)
 
 The music engine is a separate, optional server (`music/server.py`). It is built to share one GPU with the voice engines:
 
@@ -58,12 +62,13 @@ On an RTX 3090 with the `q8` voice engine also loaded, `medium` took about 20 s 
 
 | Tool | Description |
 |---|---|
-| `speak` | Speak text in a library voice, with an optional direction |
+| `speak` | Speak text in a library voice, with an optional direction and an optional backing track |
+| `generate_music` | Generate an instrumental track from a description |
 | `design_voice` | Create a new voice from a description |
 | `list_voices` | Search the voice library by name, tag or category |
-| `engine_status` | Report which engines are up and how much GPU memory is in use |
+| `engine_status` | Report whether the speech and music engines are up and how much GPU memory is in use |
 
-`speak` and `design_voice` return an inline audio player (an MCP Apps resource). Audio is generated when the listener presses Play and is streamed as raw PCM, so playback starts before the render finishes. Clients that do not show the player get a link to a standalone listening page instead.
+`speak`, `design_voice` and `generate_music` return an inline audio player (an MCP Apps resource). Audio is generated when the listener presses Play and is streamed as raw PCM, so speech starts playing before the render finishes. Passing `music` to `speak` (a description such as "calm ambient music, soft electric piano, 80 BPM") generates a backing track and mixes the speech over it; that clip plays once the whole mix is ready. The music tools need the music engine and ffmpeg. Clients that do not show the player get a link to a standalone listening page instead.
 
 ### Local mode
 
@@ -82,7 +87,7 @@ Setting `GITHUB_CLIENT_ID` in `mcp/.env` switches to GitHub OAuth with an allow-
 
 ### Listen links
 
-Each `speak` or `design_voice` call creates listen and audio links containing a random 256-bit token. **The token is the only credential**: the links work without sign-in until they expire (24 hours by default, `BB_MCP_LINK_TTL_HOURS`), and the first request to one starts the generation. Treat a link like the audio itself and share it only with people who should hear it. Generations are limited per user per hour (`BB_MCP_RATE_LIMIT_PER_HOUR`, default 60).
+Each `speak`, `design_voice` or `generate_music` call creates listen and audio links containing a random 256-bit token. **The token is the only credential**: the links work without sign-in until they expire (24 hours by default, `BB_MCP_LINK_TTL_HOURS`), and the first request to one starts the generation. Treat a link like the audio itself and share it only with people who should hear it. Generations are limited per user per hour (`BB_MCP_RATE_LIMIT_PER_HOUR`, default 60).
 
 ### Tests
 
@@ -92,7 +97,7 @@ cd mcp
 .venv/bin/python -m pytest
 ```
 
-The suite covers both modes, the allow-list, input limits, the rate limit, link expiry, and the streaming routes against a fake engine. It needs no GPU.
+The suite covers both modes, the allow-list, input limits, the rate limit, link expiry, the streaming routes against a fake engine, and music generation and the speech-over-music mix against a fake music engine. It needs no GPU; the mix test needs ffmpeg and is skipped without it.
 
 The music engine has its own suite in `music/tests`, covering model choice by free GPU memory, load on first request, idle unload, input limits and the HTTP routes against a fake model:
 
@@ -176,7 +181,7 @@ MODE=q8 ./start-engine.sh             # engine API on 127.0.0.1:7860
 ./start-ui.sh                         # studio on http://localhost:3210
 ./start-mcp.sh                        # MCP server on http://127.0.0.1:48765/mcp
 ./start-music.sh                      # music engine on 127.0.0.1:7880 (optional)
-./start-compare.sh engines.all.json   # several engines at once, for Engine Compare
+./start-compare.sh engines.all.json   # several engines at once, for the model comparison page
 ```
 
 The web API has no authentication, so keep port 3210 on localhost or a private network.

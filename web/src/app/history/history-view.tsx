@@ -13,8 +13,8 @@ const MODES = [
   { key: "tts", label: "Text to Speech" },
   { key: "design", label: "Voice Design" },
   { key: "clone-preview", label: "Clone tests" },
-  { key: "compare", label: "Engine compare" },
-  { key: "music", label: "Music" },
+  { key: "compare", label: "Model compare" },
+  { key: "music", label: "Instrumental Music" },
   { key: "mix", label: "Mixes" },
 ] as const;
 

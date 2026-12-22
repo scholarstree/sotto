@@ -10,6 +10,8 @@ const allowedDevOrigins = (process.env.BB_ALLOWED_DEV_ORIGINS ?? "")
 const nextConfig: NextConfig = {
   devIndicators: { position: "top-right" },
   allowedDevOrigins,
+  // The benchmark page used to live at /compare.
+  redirects: async () => [{ source: "/compare", destination: "/benchmark", permanent: true }],
 };
 
 export default nextConfig;

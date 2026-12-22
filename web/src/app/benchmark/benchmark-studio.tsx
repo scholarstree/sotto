@@ -74,7 +74,7 @@ const shuffle = <T,>(a: T[]) => {
   return b;
 };
 
-export function CompareStudio() {
+export function BenchmarkStudio() {
   const { voices } = useVoices();
   const { engines, loaded } = useEngines();
   const [text, setText] = useState(SAMPLE);
@@ -177,7 +177,7 @@ export function CompareStudio() {
   return (
     <div className="min-h-svh">
       <PageHeader
-        title="Engine Compare"
+        title="Compare Speech Models"
         description="Render the same line, voice and seed on every running engine and listen side by side. Turn on blind mode to pick a favourite before the names are revealed."
       >
         {totalWins > 0 && (

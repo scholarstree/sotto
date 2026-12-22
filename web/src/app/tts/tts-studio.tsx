@@ -248,7 +248,7 @@ export function TtsStudio() {
             </div>
             {engines.length > 1 && (
               <div className="space-y-2">
-                <Label className="text-xs uppercase tracking-wider text-muted-foreground">Engine</Label>
+                <Label className="text-xs uppercase tracking-wider text-muted-foreground">Model</Label>
                 <Select value={engine ?? engines[0].id} onValueChange={setEngine}>
                   <SelectTrigger className="w-full bg-background">
                     <SelectValue />

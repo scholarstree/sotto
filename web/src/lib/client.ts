@@ -22,6 +22,8 @@ export const api = {
     signal?: AbortSignal,
   ) =>
     fetch("/api/tts", { method: "POST", body: JSON.stringify(body), signal }).then((r) => json<HistoryItem>(r)),
+  setDefaultEngine: (id: string) =>
+    fetch("/api/settings", { method: "PUT", body: JSON.stringify({ defaultEngine: id }) }).then((r) => json<{ defaultEngine?: string }>(r)),
   generateMusic: (body: { prompt: string; duration?: number; seed?: number }) =>
     fetch("/api/music", { method: "POST", body: JSON.stringify(body) }).then((r) => json<HistoryItem>(r)),
   mix: (body: { speechId: string; musicId: string; levelDb?: number; duck?: boolean; intro?: number; outro?: number }) =>

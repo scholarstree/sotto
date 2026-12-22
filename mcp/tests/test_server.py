@@ -1,4 +1,5 @@
 import json
+import shutil
 import struct
 import time
 from types import SimpleNamespace
@@ -245,3 +246,149 @@ def test_engine_defaults_to_first_entry_of_engines_json(server, monkeypatch, tmp
     assert server._engine() == {"url": "http://127.0.0.1:7861", "mode": "q8"}
     monkeypatch.setenv("BREEZE_URL", "http://127.0.0.1:9999")
     assert server._engine()["url"] == "http://127.0.0.1:9999"
+
+
+# ---------------------------------------------------------------- music
+
+
+def _stereo_wav(server, seconds=1.0, rate=44100, left=3000, right=1000):
+    return server._pcm16_to_wav(struct.pack("<hh", left, right) * int(seconds * rate), rate, 2)
+
+
+def _tone_wav(server, seconds, rate=44100, amplitude=3000):
+    """A 441 Hz square wave, so it adds to the voice as music would and not as a constant offset."""
+    cycle = struct.pack("<hh", amplitude, amplitude) * 50 + struct.pack("<hh", -amplitude, -amplitude) * 50
+    return server._pcm16_to_wav(cycle * int(seconds * rate / 100), rate, 2)
+
+
+def _token(result):
+    return result["listen_url"].rsplit("/", 1)[1]
+
+
+def test_music_input_limits(server):
+    with pytest.raises(ToolError, match="required"):
+        server._prepare_music("   ", 30, None)
+    with pytest.raises(ToolError, match="1000 characters"):
+        server._prepare_music("x" * 1001, 30, None)
+    assert server._prepare_music("piano", 1, 5)["duration"] == 5
+    assert server._prepare_music("piano", 9999, 5)["duration"] == 380
+    with pytest.raises(ToolError, match="1000 characters"):
+        server._prepare("tts", "Hello.", None, 2, 1, None, music="x" * 1001)
+
+
+def test_music_counts_toward_the_rate_limit(load_server):
+    server = load_server(BB_MCP_RATE_LIMIT_PER_HOUR="1")
+    server._prepare_music("piano", 30, None)
+    with pytest.raises(ToolError, match="Rate limit"):
+        server._prepare("tts", "Hello.", None, 2, None, None)
+
+
+def test_mono_downmix_averages_the_channels(server):
+    assert server._to_mono(struct.pack("<4h", 100, 300, -50, 50), 2) == struct.pack("<2h", 200, 0)
+    assert server._to_mono(b"\x01\x00", 1) == b"\x01\x00"
+
+
+def test_active_level_ignores_silence(server):
+    loud = struct.pack("<h", 16384) * 24000
+    wav = server._pcm16_to_wav(loud + b"\0\0" * 24000 * 3, 24000)
+    assert server._active_level_db(wav) == pytest.approx(-6.02, abs=0.05)
+    assert server._active_level_db(server._pcm16_to_wav(b"\0\0" * 24000, 24000)) == -90
+
+
+def test_music_tool_generates_saves_stereo_and_streams_mono(server, monkeypatch):
+    calls = []
+
+    async def fake_music(prompt, duration, seed):
+        calls.append((prompt, duration, seed))
+        return _stereo_wav(server), "Stable Audio 3 medium · GPU"
+
+    monkeypatch.setattr(server, "_music_generate", fake_music)
+    result = server._prepare_music("soft piano", 12, 7)
+    assert result["mode"] == "music" and result["duration"] == 12
+    token = _token(result)
+
+    with TestClient(server.mcp.http_app(path="/mcp")) as client:
+        assert "soft piano" in client.get(f"/listen/{token}").text
+        assert calls == []  # opening the page does not generate
+        first = client.get(f"/audio/{token}/stream")
+        assert first.headers["x-sample-rate"] == "44100"
+        assert first.content == struct.pack("<h", 2000) * 44100  # mono average of 3000 and 1000
+
+        entry = server._get_link(token)
+        saved = json.loads((server.HISTORY_DIR / f"{entry['history_id']}.json").read_text())
+        assert saved["mode"] == "music" and saved["text"] == "soft piano" and saved["duration"] == 1.0
+        wav = client.get(f"/audio/{token}.wav").content
+        assert server._wav_info(wav)[:2] == (44100, 2)  # the download keeps stereo
+        assert client.get(f"/audio/{token}/stream").content == first.content
+        assert calls == [("soft piano", 12, 7)]
+
+
+def test_music_engine_failure_is_reported_to_the_player(server, monkeypatch):
+    async def offline(prompt, duration, seed):
+        raise ToolError("The music engine is offline (start it with ./start-music.sh).")
+
+    monkeypatch.setattr(server, "_music_generate", offline)
+    token = _token(server._prepare_music("soft piano", 12, 7))
+    with TestClient(server.mcp.http_app(path="/mcp")) as client:
+        r = client.get(f"/audio/{token}/stream")
+    assert r.status_code == 503 and "music engine is offline" in r.json()["error"]
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_speak_with_music_mixes_and_saves_all_three(server, monkeypatch):
+    speech = struct.pack("<h", 8000) * 24000 * 2  # 2 s of voice at 24 kHz
+    music_calls = []
+
+    async def fake_engine(job):
+        job.sample_rate = 24000
+        yield speech
+
+    async def fake_music(prompt, duration, seed):
+        music_calls.append((prompt, duration, seed))
+        return _tone_wav(server, 3), "Stable Audio 3 medium · GPU"
+
+    monkeypatch.setattr(server, "_engine_stream", fake_engine)
+    monkeypatch.setattr(server, "_music_generate", fake_music)
+    result = server._prepare("tts", "Hello there.", None, 2, 42, None, music="calm piano")
+    assert result["music"] == "calm piano"
+    token = _token(result)
+
+    with TestClient(server.mcp.http_app(path="/mcp")) as client:
+        stream = client.get(f"/audio/{token}/stream")
+        assert stream.status_code == 200 and stream.headers["x-sample-rate"] == "44100"
+        # 3 s of music, 2 s of voice, 4 s of music; the 3 s track is repeated to cover it.
+        assert len(stream.content) / 2 / 44100 == pytest.approx(9.0, abs=0.05)
+
+    assert music_calls == [("calm piano", 10, 42)]
+    items = [json.loads(p.read_text()) for p in server.HISTORY_DIR.glob("*.json")]
+    by_mode = {i["mode"]: i for i in items}
+    assert set(by_mode) == {"tts", "music", "mix"}
+    mix = by_mode["mix"]
+    assert mix["id"] == server._get_link(token)["history_id"] and mix["duration"] == pytest.approx(9.0, abs=0.05)
+    assert mix["mix"]["speechId"] == by_mode["tts"]["id"] and mix["mix"]["musicId"] == by_mode["music"]["id"]
+
+    # The voice keeps its level, and the music is quieter under it than before it.
+    rate, channels, pcm = server._wav_info((server.HISTORY_DIR / f"{mix['id']}.wav").read_bytes())
+    assert (rate, channels) == (44100, 2)
+
+    def level(start, end):
+        return server._active_level_db(server._pcm16_to_wav(pcm[int(start * rate) * 4 : int(end * rate) * 4], rate, 2))
+
+    assert level(3.5, 4.5) == pytest.approx(server._active_level_db(server._pcm16_to_wav(speech, 24000)), abs=1.0)
+    assert level(0.7, 1.7) > level(6.0, 7.0) - 0.5  # intro and outro at the lifted level
+    assert level(0.7, 1.7) < level(3.5, 4.5) - 6  # and still well below the voice
+
+
+def test_engine_follows_the_model_picked_in_settings(server, monkeypatch, tmp_path):
+    engines = tmp_path / "engines.json"
+    engines.write_text(json.dumps([
+        {"id": "q8", "url": "http://127.0.0.1:7860", "mode": "q8"},
+        {"id": "q4", "url": "http://127.0.0.1:7862/", "mode": "q4"},
+    ]))
+    monkeypatch.setattr(server, "ENGINES_FILE", engines)
+    assert server._engine() == {"url": "http://127.0.0.1:7860", "mode": "q8"}
+    server.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    (server.DATA_DIR / "settings.json").write_text(json.dumps({"defaultEngine": "q4"}))
+    assert server._engine() == {"url": "http://127.0.0.1:7862", "mode": "q4"}
+    (server.DATA_DIR / "settings.json").write_text(json.dumps({"defaultEngine": "gone"}))
+    assert server._engine()["mode"] == "q8"  # an unknown id falls back to the first engine

@@ -29,6 +29,25 @@ async function readJson<T>(file: string): Promise<T | null> {
   }
 }
 
+/* ---------- Settings ---------- */
+
+export interface Settings {
+  /** Id of the speech engine (from engines.json) used when a request names none. */
+  defaultEngine?: string;
+}
+
+const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
+
+export async function getSettings(): Promise<Settings> {
+  return (await readJson<Settings>(SETTINGS_FILE)) ?? {};
+}
+
+export async function saveSettings(settings: Settings) {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  await fs.writeFile(SETTINGS_FILE, JSON.stringify(settings, null, 2));
+  return settings;
+}
+
 /* ---------- Voices ---------- */
 
 export const voiceDir = (id: string) => path.join(VOICES_DIR, assertId(id));

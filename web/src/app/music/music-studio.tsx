@@ -185,7 +185,7 @@ export function MusicStudio() {
 
   return (
     <div className="min-h-svh">
-      <PageHeader title="Music" description="Generate an instrumental track from a description, then mix it under a spoken take as a backing track." />
+      <PageHeader title="Instrumental Music" description="Generate an instrumental track from a description, then mix it under a spoken take as a backing track." />
       <div className="grid gap-8 px-6 py-6 lg:grid-cols-[420px_minmax(0,1fr)] lg:px-10">
         <div className="space-y-6">
           <div className="rounded-2xl border bg-card p-5">
