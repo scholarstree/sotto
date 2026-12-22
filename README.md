@@ -28,7 +28,7 @@ Designed and cloned voices with categories, tags, search and bookmarks. A voice 
 
 ### Settings and model comparison
 
-Settings is where you pick the speech model the studio and the MCP server use by default, from the engines listed in `engines.json`. It also shows which Stable Audio model the music engine will use.
+Settings is where you pick the speech model the studio and the MCP server use by default, from the engines listed in `engines.json`. It also shows which Stable Audio model the music engine will use, whether the MCP server is running, and the command to connect Claude to it.
 
 ![Settings](docs/screenshots/settings-dark.png)
 

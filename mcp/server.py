@@ -818,7 +818,8 @@ async def listen(request: Request) -> Response:
 
 @mcp.custom_route("/healthz", methods=["GET"])
 async def healthz(request: Request) -> Response:
-    return JSONResponse({"ok": True})
+    # The web app's Settings page reads this to show how to connect.
+    return JSONResponse({"ok": True, "mode": "local" if LOCAL_MODE else "remote", "url": f"{PUBLIC_URL}/mcp"})
 
 
 if __name__ == "__main__":

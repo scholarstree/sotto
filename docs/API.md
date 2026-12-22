@@ -145,7 +145,7 @@ Mix options: `levelDb` is the music level under the voice, relative to the voice
 `duck` plays the music 9 dB louder before and after the voice (default `true`); `intro` and `outro`
 are seconds of music before and after the voice (defaults `3` and `4`).
 
-`GET /api/status` includes a `music` object: `status`, the `model` and `device` the next request
+`GET /api/status` also includes an `mcp` object (`status`, `mode`, `url`) and a `music` object: `status`, the `model` and `device` the next request
 will use, whether it is `loaded`, and a `problem` message when no model can be loaded.
 
 ## Other

@@ -173,7 +173,7 @@ def test_link_tokens_are_long_and_state_file_is_private(server):
 
 def test_unknown_tokens_get_404(server):
     with TestClient(server.mcp.http_app(path="/mcp")) as client:
-        assert client.get("/healthz").json() == {"ok": True}
+        assert client.get("/healthz").json()["ok"] is True
         assert client.get("/listen/not-a-real-token").status_code == 404
         assert client.get("/audio/not-a-real-token/stream").status_code == 404
         assert client.get("/audio/not-a-real-token.wav").status_code == 404
@@ -263,6 +263,13 @@ def _tone_wav(server, seconds, rate=44100, amplitude=3000):
 
 def _token(result):
     return result["listen_url"].rsplit("/", 1)[1]
+
+
+def test_healthz_reports_mode_and_endpoint(load_server):
+    with TestClient(load_server().mcp.http_app(path="/mcp")) as client:
+        assert client.get("/healthz").json() == {"ok": True, "mode": "local", "url": "http://127.0.0.1:48765/mcp"}
+    with TestClient(load_server(**REMOTE_ENV).mcp.http_app(path="/mcp")) as client:
+        assert client.get("/healthz").json() == {"ok": True, "mode": "remote", "url": "https://sotto.example.test/mcp"}
 
 
 def test_music_input_limits(server):

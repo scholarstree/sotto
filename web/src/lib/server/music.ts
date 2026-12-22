@@ -6,7 +6,7 @@ import path from "node:path";
 import { wavDuration } from "./audio";
 import { EngineError } from "./breeze";
 import { getHistory, historyAudioPath, newId, saveHistory } from "./store";
-import type { HistoryItem, MusicStatus } from "@/lib/types";
+import type { HistoryItem, McpStatus, MusicStatus } from "@/lib/types";
 
 export const MUSIC_URL = process.env.BB_MUSIC_URL ?? "http://127.0.0.1:7880";
 
@@ -31,6 +31,20 @@ export async function musicStatus(): Promise<MusicStatus> {
  */
 export function enginePrompt(prompt: string): string {
   return /^\s*(TrackType|VocalType|Genre|Instruments|Format)\s*:/i.test(prompt) ? prompt : `TrackType: Music, VocalType: Instrumental, ${prompt}`;
+}
+
+const MCP_URL = (process.env.BB_MCP_URL ?? "http://127.0.0.1:48765").replace(/\/$/, "");
+
+/** Whether the MCP server is up, and the address clients should use. */
+export async function mcpStatus(): Promise<McpStatus> {
+  try {
+    const res = await fetch(`${MCP_URL}/healthz`, { signal: AbortSignal.timeout(2000), cache: "no-store" });
+    const b = await res.json();
+    if (!res.ok || !b.ok) throw new Error("not ready");
+    return { status: "ok", mode: b.mode === "remote" ? "remote" : "local", url: typeof b.url === "string" ? b.url : `${MCP_URL}/mcp` };
+  } catch {
+    return { status: "offline", url: `${MCP_URL}/mcp` };
+  }
 }
 
 export interface MusicBody {

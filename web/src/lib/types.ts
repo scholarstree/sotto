@@ -81,6 +81,15 @@ export interface EngineStatus {
   engines: EngineInfo[];
   gpu?: { name: string; usedMiB: number; totalMiB: number } | null;
   music?: MusicStatus;
+  mcp?: McpStatus;
+}
+
+export interface McpStatus {
+  status: "ok" | "offline";
+  /** local: no sign-in, this machine only. remote: GitHub sign-in behind a public URL. */
+  mode?: "local" | "remote";
+  /** The address an MCP client connects to. */
+  url: string;
 }
 
 export interface MusicStatus {

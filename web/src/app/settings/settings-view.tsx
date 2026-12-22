@@ -1,13 +1,13 @@
 "use client";
 import Link from "next/link";
-import { ArrowRight, Check, GitCompareArrows } from "lucide-react";
+import { ArrowRight, Check, Copy, GitCompareArrows } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
 import { useEngineStatus } from "@/hooks/use-engine-status";
 import { api } from "@/lib/client";
 import { cn } from "@/lib/utils";
-import type { EngineInfo } from "@/lib/types";
+import type { EngineInfo, McpStatus } from "@/lib/types";
 
 const DOT = { ok: "bg-success", loading: "bg-amber-500 animate-pulse", offline: "bg-destructive" };
 const STATE = { ok: "Running", loading: "Loading", offline: "Not running" };
@@ -19,6 +19,82 @@ function Section({ title, description, children }: { title: string; description:
       <p className="mt-1 text-sm text-muted-foreground">{description}</p>
       <div className="mt-4">{children}</div>
     </section>
+  );
+}
+
+function CopyLine({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error("Could not copy. Select the text and copy it by hand.");
+    }
+  };
+  return (
+    <div className="flex items-center gap-2 rounded-lg border bg-background px-3 py-2">
+      <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-xs">{text}</code>
+      <button onClick={copy} aria-label="Copy" className="shrink-0 text-muted-foreground transition hover:text-foreground">
+        {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+      </button>
+    </div>
+  );
+}
+
+function McpSection({ mcp }: { mcp?: McpStatus }) {
+  const url = mcp?.url ?? "http://127.0.0.1:48765/mcp";
+  const running = mcp?.status === "ok";
+  const remote = mcp?.mode === "remote";
+  return (
+    <Section
+      title="MCP server"
+      description="Lets Claude and other MCP clients speak text, design voices and generate music with this studio."
+    >
+      <div className="flex items-center gap-3 rounded-xl border p-3.5">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-mono text-sm">{url}</span>
+          <span className="block text-xs text-muted-foreground">
+            {!running
+              ? "Not running."
+              : remote
+                ? "Remote mode: GitHub sign-in, for allow-listed accounts."
+                : "Local mode: no sign-in, reachable from this machine only."}
+          </span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <span className={cn("size-2 rounded-full", running ? "bg-success" : "bg-destructive")} />
+          {running ? "Running" : "Not running"}
+        </span>
+      </div>
+      {!running && (
+        <div className="mt-4 space-y-2">
+          <p className="text-sm font-medium">Start it</p>
+          <CopyLine text="./start-mcp.sh" />
+        </div>
+      )}
+      <div className="mt-5 space-y-2">
+        <p className="text-sm font-medium">Connect Claude Code</p>
+        <p className="text-xs text-muted-foreground">Run this once in a terminal, then ask Claude to speak something or list the voices.</p>
+        <CopyLine text={`claude mcp add --transport http sotto ${url}`} />
+      </div>
+      <div className="mt-5 space-y-2">
+        <p className="text-sm font-medium">Connect claude.ai or the Claude desktop app</p>
+        {remote ? (
+          <ol className="list-decimal space-y-1 pl-5 text-xs text-muted-foreground">
+            <li>In Claude, open Settings, then Connectors, and choose Add custom connector.</li>
+            <li>Paste the address below and sign in with an allow-listed GitHub account.</li>
+          </ol>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            These connect from Anthropic&apos;s servers, so they cannot reach a server that only listens on this machine. Run the MCP server in remote mode behind a
+            public HTTPS address (the README&apos;s &quot;Remote mode&quot; section), then add that address in Claude under Settings, Connectors, Add custom connector.
+          </p>
+        )}
+        {remote && <CopyLine text={url} />}
+      </div>
+    </Section>
   );
 }
 
@@ -44,7 +120,7 @@ export function SettingsView() {
 
   return (
     <div className="min-h-svh">
-      <PageHeader title="Settings" description="Choose the models the studio uses. The choice also applies to the MCP server." />
+      <PageHeader title="Settings" description="Choose the models the studio uses and connect Claude over MCP. The speech model choice also applies to the MCP server." />
       <div className="mx-auto max-w-3xl space-y-6 px-6 py-6 lg:px-10">
         <Section
           title="Speech model"
@@ -123,6 +199,8 @@ export function SettingsView() {
             <code className="font-mono">small-music</code> when starting the music engine.
           </p>
         </Section>
+
+        <McpSection mcp={status?.mcp} />
       </div>
     </div>
   );
