@@ -38,7 +38,7 @@ export interface Voice {
   createdAt: string;
 }
 
-export type GenerationMode = "tts" | "design" | "clone-preview" | "compare";
+export type GenerationMode = "tts" | "design" | "clone-preview" | "compare" | "music" | "mix";
 
 export interface HistoryItem {
   id: string;
@@ -59,6 +59,8 @@ export interface HistoryItem {
   /** Engine id from engines.json that rendered this take. */
   engine?: string;
   engineLabel?: string;
+  /** Set on a mix: the speech take and the music track it was made from. */
+  mix?: { speechId: string; musicId: string; musicPrompt: string; levelDb: number; duck: boolean; intro: number; outro: number };
   createdAt: string;
 }
 
@@ -78,4 +80,18 @@ export interface EngineStatus {
   url: string;
   engines: EngineInfo[];
   gpu?: { name: string; usedMiB: number; totalMiB: number } | null;
+  music?: MusicStatus;
+}
+
+export interface MusicStatus {
+  status: "ok" | "offline";
+  url: string;
+  /** Whether the model is in memory now; it loads on the first request. */
+  loaded?: boolean;
+  /** The model the next request will use: medium (GPU) or small-music (CPU). */
+  model?: string | null;
+  device?: string | null;
+  /** Why no model can be loaded right now, if that is the case. */
+  problem?: string | null;
+  maxDuration?: number;
 }

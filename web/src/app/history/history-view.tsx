@@ -14,6 +14,8 @@ const MODES = [
   { key: "design", label: "Voice Design" },
   { key: "clone-preview", label: "Clone tests" },
   { key: "compare", label: "Engine compare" },
+  { key: "music", label: "Music" },
+  { key: "mix", label: "Mixes" },
 ] as const;
 
 export function HistoryView() {

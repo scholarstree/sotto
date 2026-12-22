@@ -1,0 +1,4 @@
+# The server itself runs inside a Stable Audio 3 install (see ../start-music.sh),
+# which provides torch and stable_audio_3. It needs these two on top.
+fastapi>=0.115
+uvicorn>=0.30

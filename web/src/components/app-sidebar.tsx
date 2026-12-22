@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AudioLines, Fingerprint, GitCompareArrows, History, House, Library, Moon, Sparkles, Sun, Wand2 } from "lucide-react";
+import { AudioLines, Fingerprint, GitCompareArrows, History, House, Library, Moon, Music, Sparkles, Sun, Wand2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useEngineStatus } from "@/hooks/use-engine-status";
 import { SottoLogo } from "@/components/sotto-logo";
@@ -12,6 +12,7 @@ const NAV = [
   { href: "/design", label: "Voice Design", icon: Wand2 },
   { href: "/clone", label: "Voice Cloning", icon: Fingerprint },
   { href: "/library", label: "Voice Library", icon: Library },
+  { href: "/music", label: "Music", icon: Music },
   { href: "/compare", label: "Engine Compare", icon: GitCompareArrows },
   { href: "/history", label: "History", icon: History },
 ];

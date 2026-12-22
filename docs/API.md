@@ -131,6 +131,23 @@ curl -s http://127.0.0.1:3210/api/voices \
 | `GET /api/history/{id}/audio` | The WAV. Add `?download` for an attachment. |
 | `DELETE /api/history/{id}` | Delete a take. |
 
+## Music
+
+Needs the music engine (`./start-music.sh`). Tracks and mixes are saved to history with the modes
+`music` and `mix`, so the history routes above serve their audio (44.1 kHz stereo WAV).
+
+| Method & path | What it does |
+|---|---|
+| `POST /api/music` | `{"prompt", "duration", "seed"}` → history record. `duration` in seconds (5–380, default 30; the CPU model stops at 120). |
+| `POST /api/music/mix` | `{"speechId", "musicId", "levelDb", "duck", "intro", "outro"}` → history record of the mix. |
+
+Mix options: `levelDb` is the music level under the voice, relative to the voice (default `-18`);
+`duck` plays the music 9 dB louder before and after the voice (default `true`); `intro` and `outro`
+are seconds of music before and after the voice (defaults `3` and `4`).
+
+`GET /api/status` includes a `music` object: `status`, the `model` and `device` the next request
+will use, whether it is `loaded`, and a `problem` message when no model can be loaded.
+
 ## Other
 
 | Method & path | What it does |

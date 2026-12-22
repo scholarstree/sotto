@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/scholarstree/sotto/actions/workflows/test.yml/badge.svg)](https://github.com/scholarstree/sotto/actions/workflows/test.yml)
 
-A local voice studio and MCP server for [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2). Design a voice from a text description, clone one from a short sample, direct the delivery in plain language, and call all of it from an MCP client. It runs on a single consumer GPU and nothing leaves the machine.
+A local voice studio and MCP server for [Breeze TTS 2](https://huggingface.co/BreezeBlue/Breeze-TTS-2). Design a voice from a text description, clone one from a short sample, direct the delivery in plain language, add a generated backing track, and call the voice tools from an MCP client. It runs on a single consumer GPU and nothing leaves the machine.
 
 ![Sotto home page](docs/screenshots/home-light.png)
 
@@ -37,6 +37,20 @@ Render the same line, voice and seed on every running engine and listen side by 
 Upload or record a short sample. It is normalised with ffmpeg and transcribed with Whisper, then saved as a reference voice.
 
 ![Voice Cloning](docs/screenshots/clone-light.png)
+
+### Music
+
+Describe an instrumental track and generate it with [Stable Audio 3](https://github.com/Stability-AI/stable-audio-3), then mix it under a spoken take as a backing track. The mix sets the music a chosen number of decibels below the measured level of the voice, plays it louder before and after the voice, and repeats the track if the take is longer.
+
+![Music](docs/screenshots/music-dark.png)
+
+The music engine is a separate, optional server (`music/server.py`). It is built to share one GPU with the voice engines:
+
+- The model loads on the first request and unloads after five idle minutes, which returns its memory to the voice engines.
+- In the default `auto` mode it loads the `medium` model on the GPU when about 10 GB is free, and otherwise the `small-music` model on the CPU.
+- With `BB_MUSIC_MODEL=medium` a request that does not fit fails with a message giving the memory needed and the memory free, instead of running out of memory mid-generation.
+
+On an RTX 3090 with the `q8` voice engine also loaded, `medium` took about 20 s to load and about 2 s to generate a two-minute track, and total GPU memory peaked at 14.1 GB (about 9.7 GB for music). After the idle unload the total fell back to 4.8 GB. The `small-music` CPU path has not been run on this machine.
 
 ## MCP server
 
@@ -80,18 +94,27 @@ cd mcp
 
 The suite covers both modes, the allow-list, input limits, the rate limit, link expiry, and the streaming routes against a fake engine. It needs no GPU.
 
+The music engine has its own suite in `music/tests`, covering model choice by free GPU memory, load on first request, idle unload, input limits and the HTTP routes against a fake model:
+
+```bash
+pip install -r music/requirements-dev.txt
+cd music && python -m pytest
+```
+
 ## How it fits together
 
 ```
 MCP client ──► mcp/server.py ──┐
                                ├──► engine HTTP API ──► Breeze TTS 2 on the GPU
-Browser ────► web/ (Next.js) ──┘
+Browser ────► web/ (Next.js) ──┤
+                               └──► music/server.py ──► Stable Audio 3 (GPU, or CPU fallback)
 ```
 
 | Path | Contents |
 |---|---|
 | `web/` | Next.js + shadcn/ui app. API routes in `web/src/app/api/*` proxy the engine and store voices and history on disk. |
 | `mcp/` | FastMCP server and the streaming player page. |
+| `music/` | Music engine: an HTTP server around Stable Audio 3, with tests. |
 | `engines.json` | The engines the app and the MCP server talk to. The first entry is the default. |
 | `scripts/` | Batch voice design, engine benchmarks, vocal-event scoring and Whisper transcription. |
 | `docs/` | [Prompting guide](docs/PROMPTING.md) and [HTTP API reference](docs/API.md). |
@@ -142,7 +165,9 @@ Requirements: an NVIDIA GPU (about 3.5 GB of free VRAM for `q4`, 4.5 GB for `q8`
 
    That is enough for local mode. For remote access, `cp .env.example .env` and fill in the remote settings.
 
-4. **Clone transcripts** (optional). Install `faster-whisper` and point `BB_WHISPER_PYTHON` in `web/.env.local` at that Python.
+4. **Music engine** (optional). Install [Stable Audio 3](https://github.com/Stability-AI/stable-audio-3) following its README, add `fastapi` and `uvicorn` to that environment, and accept the model licence on Hugging Face so the weights can download. `start-music.sh` looks for the install in `~/stable-audio-3`; set `SA3_DIR` if it is elsewhere.
+
+5. **Clone transcripts** (optional). Install `faster-whisper` and point `BB_WHISPER_PYTHON` in `web/.env.local` at that Python.
 
 ## Run
 
@@ -150,6 +175,7 @@ Requirements: an NVIDIA GPU (about 3.5 GB of free VRAM for `q4`, 4.5 GB for `q8`
 MODE=q8 ./start-engine.sh             # engine API on 127.0.0.1:7860
 ./start-ui.sh                         # studio on http://localhost:3210
 ./start-mcp.sh                        # MCP server on http://127.0.0.1:48765/mcp
+./start-music.sh                      # music engine on 127.0.0.1:7880 (optional)
 ./start-compare.sh engines.all.json   # several engines at once, for Engine Compare
 ```
 
@@ -157,4 +183,4 @@ The web API has no authentication, so keep port 3210 on localhost or a private n
 
 ## Licence and responsible use
 
-Breeze TTS 2 weights and outputs are licensed for research and non-commercial use only. Only clone voices you have the right to use. The voices in the screenshots are synthetic, created with Voice Design.
+Breeze TTS 2 weights and outputs are licensed for research and non-commercial use only. Stable Audio 3 weights are under the Stability AI Community Licence; read it on the model page before any commercial use. Only clone voices you have the right to use. The voices in the screenshots are synthetic, created with Voice Design.
